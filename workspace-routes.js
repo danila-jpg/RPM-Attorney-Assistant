@@ -450,12 +450,33 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     if (!result.rowCount) return res.status(404).json({ error: "Событие не найдено." });
     res.json({ removed: true });
   }));
+  app.get("/api/workspace/announcements", route(async (req, res) => {
+    if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
+    const { rows } = await pool.query(`SELECT id,title,body,published_at,archived_at
+      FROM rpm_workspace_announcements ORDER BY published_at DESC,id DESC`);
+    res.set("Cache-Control", "no-store").json(rows.map(item => ({
+      ...item,
+      ...(item.id === crmAnnouncementId ? { title: crmAnnouncementTitle, body: crmAnnouncement.paragraphs.join("\n\n"), audience: "Покупатели с действующей лицензией" } :
+        item.id === ankAnnouncementId ? { body: ankAnnouncement.paragraphs.join("\n\n"), audience: "Пользователи библиотеки" } :
+        { audience: "Все пользователи" })
+    })));
+  }));
   app.post("/api/workspace/announcements", route(async (req, res) => {
     if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
-    const { title } = req.body || {};
+    const { title, body = "" } = req.body || {};
     if (typeof title !== "string" || !title.trim() || title.length > 240) return res.status(400).json({ error: "Введите сообщение." });
-    await pool.query("INSERT INTO rpm_workspace_announcements(id,title) VALUES($1,$2)", [randomUUID(), title.trim()]);
+    if (typeof body !== "string" || body.length > 4000) return res.status(400).json({ error: "Текст должен содержать до 4000 символов." });
+    await pool.query("INSERT INTO rpm_workspace_announcements(id,title,body) VALUES($1,$2,$3)", [randomUUID(), title.trim(), body.trim() || null]);
     res.status(201).json({ published: true });
+  }));
+  app.patch("/api/workspace/announcements/:id", route(async (req, res) => {
+    if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
+    const { archived } = req.body || {};
+    if (!uuid.test(req.params.id) || typeof archived !== "boolean") return res.status(400).json({ error: "Проверьте объявление и действие." });
+    const updated = await pool.query(`UPDATE rpm_workspace_announcements
+      SET archived_at=CASE WHEN $2 THEN COALESCE(archived_at,now()) ELSE NULL END WHERE id=$1`, [req.params.id, archived]);
+    if (!updated.rowCount) return res.status(404).json({ error: "Объявление не найдено." });
+    res.json({ archived });
   }));
 
   async function personalOverview(userId) {
@@ -494,20 +515,20 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
       pool.query("SELECT kind,created_at FROM rpm_workspace_exports WHERE user_id=$1 ORDER BY created_at DESC LIMIT 5", [id]),
       pool.query(`SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now()
         AND (id<>$1 OR EXISTS (SELECT 1 FROM rpm_licenses WHERE user_id=$2 AND status='active' AND expires_at>now()))
-        ORDER BY published_at DESC LIMIT 3`, [crmAnnouncementId,id])
+        AND archived_at IS NULL ORDER BY published_at DESC LIMIT 3`, [crmAnnouncementId,id])
     ]);
     const recentDocuments = exports.map(({ kind, created_at }) => ({
       category: "document", title: exportTypes[kind][0], href: exportTypes[kind][1], created_at
     }));
     res.set("Cache-Control", "no-store").json({ ...overview, progress: summarizeTraining(attempts), recentDocuments,
-      counts, announcements, isAdmin: req.isAdmin === true,
+      counts, announcements: announcements.map(item => item.id === crmAnnouncementId ? { ...item, title: crmAnnouncementTitle } : item), isAdmin: req.isAdmin === true,
       canAnnounce: Boolean(req.isOwner && req.adminSessionVerified) });
   }));
   const ankAnnouncementId = "7c14d063-15c7-458a-b81c-4a6b3a32b538";
   const crmAnnouncementId = "4cb660fd-d4db-4c4c-b1ae-74420fa45609";
-  const crmAnnouncementTitle = "Представляем RPM Legal CRM";
+  const crmAnnouncementTitle = "RPM Attorney Assistant v0.9.0 · RPM Legal CRM 2.0";
   const crmAnnouncement = {
-    paragraphs: ["В RPM Attorney Assistant появился расширенный кабинет адвокатской практики. Теперь вы можете управлять клиентами и юридическими делами, учитывать игровые гонорары, хранить документы, планировать встречи и получать персональные юридические подсказки."],
+    paragraphs: ["В версии 0.9.0 появился расширенный кабинет адвокатской практики. Ведите карточки клиентов и дела, учитывайте игровые гонорары, храните документы, планируйте задачи и просматривайте аналитику практики."],
     actions: [{ label: "Открыть адвокатскую практику", href: "/?tab=clients&practice=overview" }]
   };
   app.post("/api/workspace/announcements/legal-crm", route(async (req, res) => {
@@ -534,7 +555,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }, { rows: tasks }] = await Promise.all([
       personalOverview(userId),
       pool.query("SELECT notification_id FROM rpm_workspace_notification_reads WHERE user_id=$1", [userId]),
-      loadLaws(), pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId]),
+      loadLaws(), pool.query("SELECT id,title,body FROM rpm_workspace_announcements WHERE published_at<=now() AND archived_at IS NULL ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId]),
       pool.query(`SELECT id,title,starts_at FROM rpm_workspace_events WHERE user_id=$1 AND crm_kind IS NOT NULL
         AND crm_status IN ('open','doing') AND starts_at BETWEEN now()-interval '7 days' AND now()+interval '7 days'
         ORDER BY starts_at LIMIT 30`, [userId])
@@ -564,10 +585,11 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
       result.push({ id: "revision:" + doc.id + ":" + doc.revision, title: "Новая редакция · " + doc.name,
         href: documentLink(doc.id) });
     }
-    for (const { id, title } of announcements) {
+    for (const { id, title, body } of announcements) {
       if (id === ankAnnouncementId && !hasAnkNotice) continue;
       if (id === crmAnnouncementId && !expires) continue;
-      result.push({ id: "system:" + id, title, ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement : {}) });
+      result.push({ id: "system:" + id, title: id === crmAnnouncementId ? crmAnnouncementTitle : title,
+        ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));
     return result.map(item => ({ ...item, read: seen.has(item.id) }));

@@ -76,6 +76,12 @@ export function showTasks() {
   return load();
 }
 
+export async function createTaskFromOverview() {
+  await showTasks();
+  if (byId("practiceTasks").hidden || byId("practiceNewTask").disabled) return;
+  edit();
+}
+
 byId("practiceTasksTab").addEventListener("click", showTasks);
 byId("practiceNewTask").addEventListener("click", () => edit());
 byId("practiceCloseTask").addEventListener("click", () => { editor.hidden = true; });

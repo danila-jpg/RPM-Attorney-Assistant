@@ -1,6 +1,7 @@
 import { byId, element, request } from "./workspace-common.js";
 import { serviceKinds } from "./practice-options.js";
-import { showPracticePanel } from "./practice-cases.js";
+import { showCasesView, showPracticePanel } from "./practice-cases.js";
+import { createTaskFromOverview } from "./practice-tasks.js";
 
 const endpoint = "/api/workspace/practice/finance";
 const editor = byId("practiceServiceEditor");
@@ -236,24 +237,25 @@ export async function showOverview() {
     const { metrics, upcoming, activity } = await request("/api/workspace/practice/overview?" + new URLSearchParams({ from, to }));
     if (version !== overviewVersion) return;
     const metricsList = [
-      ["Активные клиенты", metrics.active_clients], ["Открытые дела", metrics.open_cases],
-      ["Завершённые дела", metrics.completed_cases], ["Доход за период", money(metrics.income)],
-      ["К получению", money(metrics.unpaid)], ["Просроченные задачи", metrics.overdue_tasks]
+      ["Активные клиенты", metrics.active_clients, "◎"], ["Открытые дела", metrics.open_cases, "▤"],
+      ["Завершённые дела", metrics.completed_cases, "✓"], ["Доход за период", money(metrics.income), "↗"],
+      ["К получению", money(metrics.unpaid), "◷"], ["Просроченные задачи", metrics.overdue_tasks, "!"]
     ];
-    byId("practiceOverviewMetrics").replaceChildren(...metricsList.map(([title, value]) => {
-      const card = element("article", null, { class: "panel" });
-      card.append(element("h3", title), element("p", value));
+    byId("practiceOverviewMetrics").replaceChildren(...metricsList.map(([title, value, icon]) => {
+      const card = element("article", null, { class: "practice-metric" });
+      card.append(element("span", icon, { class: "practice-metric-icon", "aria-hidden": "true" }),
+        element("h3", title), element("p", value));
       return card;
     }));
     byId("practiceUpcoming").replaceChildren(...(upcoming.length ? upcoming.map(item => element("li",
       `${item.date_only ? dayFormat.format(new Date(item.starts_at)) : new Date(item.starts_at).toLocaleString("ru-RU")} · ${item.category === "court" ? "Заседание" : "Встреча"} · ${item.title}`))
-      : [element("li", "В календаре нет предстоящих встреч и заседаний.")]));
+      : [element("li", "В календаре нет предстоящих встреч и заседаний.", { class: "practice-empty" })]));
     const actions = { created: "Карточка создана", updated: "Карточка обновлена", archived: "Карточка в архиве",
       case_linked: "Дело привязано", service_created: "Услуга зарегистрирована", payment_received: "Оплата получена",
       service_cancelled: "Услуга отменена", interaction: "Взаимодействие" };
     byId("practiceActivity").replaceChildren(...(activity.length ? activity.map(item => element("li",
       `${new Date(item.created_at).toLocaleString("ru-RU")} · ${item.rp_name} · ${actions[item.action] || item.action}`))
-      : [element("li", "За период нет действий.")]));
+      : [element("li", "За выбранный период действий пока нет.", { class: "practice-empty" })]));
     status.textContent = "";
   } catch (error) {
     if (version === overviewVersion) status.textContent = error.message;
@@ -261,6 +263,14 @@ export async function showOverview() {
 }
 
 byId("practiceOverviewTab").addEventListener("click", () => { showPracticePanel("Overview"); showOverview(); });
+byId("practiceOverview").querySelectorAll("[data-practice-create]").forEach(button => {
+  button.addEventListener("click", () => {
+    if (button.dataset.practiceTab === "Cases") return showCasesView(undefined, undefined, true);
+    if (button.dataset.practiceTab === "Tasks") return createTaskFromOverview();
+    byId("practice" + button.dataset.practiceTab + "Tab").click();
+    byId(button.dataset.practiceCreate).click();
+  });
+});
 overview.addEventListener("change", showOverview);
 overview.addEventListener("submit", event => { event.preventDefault(); showOverview(); });
 byId("practiceNewService").addEventListener("click", openEditor);

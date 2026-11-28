@@ -835,7 +835,7 @@
     <h1>Адвокатская практика</h1>
     <button type="button" class="secondary" id="practiceStartGuide">Как работать с CRM</button>
     <div class="panel" id="practiceGuide" hidden></div>
-    <div class="panel practice-actions" aria-label="Разделы адвокатской практики">
+    <div class="panel practice-actions practice-nav" aria-label="Разделы адвокатской практики">
       <button type="button" class="secondary" id="practiceOverviewTab" aria-pressed="false">Обзор</button>
       <button type="button" class="secondary" id="practiceClientsTab" aria-pressed="true">Клиенты</button>
       <button type="button" class="secondary" id="practiceCasesTab" aria-pressed="false">Дела</button>
@@ -846,6 +846,12 @@
     </div>
     <div id="practiceOverview" class="panel" hidden>
       <h2>Обзор практики</h2>
+      <div class="practice-quick-actions" role="group" aria-label="Быстрое создание">
+        <button type="button" class="primary" data-practice-create="newClient" data-practice-tab="Clients"><span aria-hidden="true">＋</span> Клиент</button>
+        <button type="button" class="secondary" data-practice-create="practiceNewCase" data-practice-tab="Cases"><span aria-hidden="true">＋</span> Дело</button>
+        <button type="button" class="secondary" data-practice-create="practiceNewService" data-practice-tab="Finance"><span aria-hidden="true">＋</span> Услуга</button>
+        <button type="button" class="secondary" data-practice-create="practiceNewTask" data-practice-tab="Tasks"><span aria-hidden="true">＋</span> Задача</button>
+      </div>
       <form class="practice-actions" id="practiceOverviewPeriod">
         <label>Период дохода и истории <select name="period"><option value="all">Всё время</option><option value="today">Сегодня</option>
           <option value="week">Неделя</option><option value="month">Месяц</option><option value="year">Год</option>
@@ -853,11 +859,11 @@
         <label>С <input name="from" type="date"></label><label>По <input name="to" type="date"></label>
       </form>
       <p id="practiceOverviewStatus" role="status"></p>
-      <div id="practiceOverviewMetrics" class="practice-fields"></div>
-      <h3>Предстоящие встречи и заседания</h3>
-      <ul id="practiceUpcoming"></ul>
-      <h3>Последние действия</h3>
-      <ul id="practiceActivity"></ul>
+      <div id="practiceOverviewMetrics" class="practice-overview-metrics"></div>
+      <div class="practice-overview-feed">
+        <section><h3>Предстоящие встречи и заседания</h3><ul id="practiceUpcoming"></ul></section>
+        <section><h3>Последние действия</h3><ul id="practiceActivity"></ul></section>
+      </div>
     </div>
     <div id="practiceClients">
     <div class="panel">

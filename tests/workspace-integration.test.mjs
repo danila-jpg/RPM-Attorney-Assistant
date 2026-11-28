@@ -698,11 +698,23 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await send(publish, { ...post, cookie: owner.cookie })).status, 201);
     assert.equal((await send(publish, { ...post, cookie: owner.cookie })).status, 200);
     const crmNotices = async session => (await send("/api/workspace/notifications", { cookie: session })).data
-      .filter(item => item.title === "Представляем RPM Legal CRM");
+      .filter(item => item.title === "RPM Attorney Assistant v0.9.0 · RPM Legal CRM 2.0");
     const buyerNotices = await crmNotices(customerAgain.cookie);
     assert.equal(buyerNotices.length, 1);
     assert.equal(buyerNotices[0].actions[0].href, "/?tab=clients&practice=overview");
     assert.deepEqual(await crmNotices(other.cookie), []);
+    const announcements = "/api/workspace/announcements";
+    assert.equal((await send(announcements, { cookie: customerAgain.cookie })).status, 403);
+    const { data: history } = await send(announcements, { cookie: owner.cookie });
+    const release = history.find(item => item.title === buyerNotices[0].title);
+    assert.equal(release.audience, "Покупатели с действующей лицензией");
+    const archive = { method: "PATCH", body: { archived: true } };
+    const releasePath = announcements + "/" + release.id;
+    assert.equal((await send(releasePath, { ...archive, cookie: customerAgain.cookie })).status, 403);
+    assert.equal((await send(releasePath, { ...archive, cookie: owner.cookie })).status, 200);
+    assert.deepEqual(await crmNotices(customerAgain.cookie), []);
+    assert.equal((await send(releasePath, { ...archive, cookie: owner.cookie, body: { archived: false } })).status, 200);
+    assert.equal((await crmNotices(customerAgain.cookie)).length, 1);
   });
   const event = await send("/api/workspace/events", { method: "POST", cookie,
     body: { title: "Fixture court meeting", startsAt: new Date(Date.now() + 3600_000).toISOString() } });
@@ -1241,6 +1253,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       }
       await page.locator("#practiceOverviewTab").click();
       await page.locator("#practiceOverviewMetrics").getByRole("heading", { name: "Доход за период" }).waitFor();
+      for (const [button, form] of [["Клиент", "clientEditor"], ["Дело", "practiceCaseEditor"], ["Услуга", "practiceServiceEditor"], ["Задача", "practiceTaskEditor"]]) {
+        await page.getByRole("group", { name: "Быстрое создание" }).getByRole("button", { name: button, exact: true }).click();
+        await page.locator("#" + form).waitFor();
+        await page.locator("#practiceOverviewTab").click();
+      }
       await page.locator("#practiceCasesTab").click();
       await page.locator("#practiceCaseList").getByRole("heading", { name: caseBody.title }).waitFor();
       const crmCaseCard = page.locator("#practiceCaseList article").filter({ has: page.getByRole("heading", { name: caseBody.title }) });

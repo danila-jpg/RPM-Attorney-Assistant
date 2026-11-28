@@ -3,8 +3,31 @@
 .practice-actions > * { min-width: 0; max-width: 100%; }
 #clients > div { min-width: 0; }
 #clients .panel { border-color: var(--border); }
-#practiceOverviewMetrics .panel, #practiceMetrics .panel { border-inline-start: 3px solid var(--accent); }
-#practiceOverviewMetrics .panel > p, #practiceMetrics .panel > p { font-size: 1.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+#practiceMetrics .panel { border-inline-start: 3px solid var(--accent); }
+#practiceMetrics .panel > p { font-size: 1.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.practice-nav { gap: .45rem; }
+.practice-quick-actions, .practice-overview-metrics, .practice-overview-feed { display: grid; gap: .75rem; margin-block: 1rem; }
+.practice-quick-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.practice-quick-actions button { margin: 0; min-width: 0; }
+.practice-overview-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.practice-overview-feed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.practice-metric, .practice-overview-feed > section {
+  min-width: 0; border: 1px solid var(--border); border-radius: .85rem; background: var(--surface); padding: .9rem;
+}
+.practice-metric { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .35rem .55rem; }
+.practice-metric-icon {
+  display: grid; place-items: center; inline-size: 1.8rem; block-size: 1.8rem;
+  border-radius: .55rem; background: var(--accent); color: var(--accent-text); font-weight: 700;
+}
+.practice-metric h3, .practice-overview-feed h3 { margin: 0; font-size: .92rem; }
+.practice-metric p { grid-column: 1 / -1; margin: 0; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.practice-overview-feed ul { list-style: none; margin: .65rem 0 0; padding: 0; }
+.practice-overview-feed li { border-block-start: 1px solid var(--border); padding: .6rem 0; overflow-wrap: anywhere; }
+.practice-overview-feed .practice-empty { border: 1px dashed var(--border); border-radius: .55rem; color: var(--muted); padding: .8rem; }
+@media (max-width: 45rem) {
+  .practice-quick-actions, .practice-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .practice-overview-feed { grid-template-columns: 1fr; }
+}
 .practice-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem 1rem; }
 .practice-fields > label { min-width: 0; }
 .practice-fields textarea { min-height: 6rem; }

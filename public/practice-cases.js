@@ -129,7 +129,7 @@ async function load() {
   }
 }
 
-export async function showCasesView(prefillClient, caseId) {
+export async function showCasesView(prefillClient, caseId, create = false) {
   const version = ++openVersion;
   visible = true;
   showPracticePanel("Cases");
@@ -137,7 +137,7 @@ export async function showCasesView(prefillClient, caseId) {
   if (caseId) {
     const selected = cases.find(item => item.id === caseId);
     if (selected) edit(selected);
-  } else if (prefillClient) {
+  } else if (prefillClient || create) {
     edit({ client_id: prefillClient });
   }
 }
