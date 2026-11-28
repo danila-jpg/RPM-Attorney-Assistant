@@ -29,7 +29,7 @@ function select(items, placeholder) {
   return input;
 }
 
-async function openEditor() {
+async function openEditor(prefill) {
   const status = byId("practiceServiceStatus");
   const fields = byId("practiceServiceFields");
   const save = editor.querySelector("[type=submit]");
@@ -51,7 +51,15 @@ async function openEditor() {
     kind.required = true;
     const title = field(fields, "title", "Название услуги", element("input", null, { required: "", maxlength: 200 }));
     kind.addEventListener("change", () => { if (!title.value) title.value = serviceKinds[kind.value] || ""; });
-    field(fields, "description", "Описание", element("textarea", null, { maxlength: 8000 }));
+    const description = field(fields, "description", "Описание", element("textarea", null, { maxlength: 8000 }));
+    if (prefill?.title) {
+      kind.value = "detention";
+      title.value = prefill.title;
+      description.value = prefill.description;
+      const matching = clients.filter(item => !item.archived_at && item.rp_name === prefill.name);
+      client.value = matching.length === 1 ? matching[0].id : "";
+      client.dispatchEvent(new Event("change"));
+    }
     field(fields, "price", "Стоимость (RP)", element("input", null, { required: "", inputmode: "numeric", pattern: "[1-9][0-9]{0,17}" }));
     field(fields, "providedOn", "Дата оказания", element("input", null, { type: "date", required: "" })).value = dayFormat.format(new Date());
     field(fields, "dueOn", "Срок оплаты", element("input", null, { type: "date", required: "" }));
@@ -60,6 +68,12 @@ async function openEditor() {
   } catch (error) {
     status.textContent = error.message;
   }
+}
+
+export function openGovernmentService(draft) {
+  showPracticePanel("Finance");
+  void load("Finance");
+  return openEditor(draft);
 }
 
 function serviceCard(service) {

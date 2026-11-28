@@ -8,7 +8,8 @@ export const legalModes = Object.freeze({
   witness_questions: "Подготовка вопросов свидетелям",
   hearing: "Подготовка к заседанию",
   legal_grounds: "Поиск правовых оснований",
-  draft: "Подготовка юридического документа"
+  draft: "Подготовка юридического документа",
+  government: "Government Assistant. Помоги сотруднику Мэрии или Правительства в игровой ситуации. Различай законы штата, внутренние уставы, регламенты, справки и RP-шаблоны. Справка или шаблон не создают правовых полномочий."
 });
 
 const blocks = ["establishedFacts", "participantClaims", "assumptions", "missingEvidence",
@@ -70,7 +71,11 @@ export function verifyLegalCitation(citation, sources) {
 export async function runLegalAnalysis({ client, model, mode, materials, records, signal = AbortSignal.timeout(35_000) }) {
   const sources = new Map(records.slice(0, 18).map((record, index) => {
     const sourceId = `rpm-${index + 1}`;
-    return [sourceId, { record, prompt: { sourceId, reference: record.reference, text: record.text.slice(0, 1000), interpretationNotes: record.interpretationNotes } }];
+    return [sourceId, { record, prompt: {
+      sourceId, reference: record.reference, text: record.text.slice(0, 1000),
+      ...(mode === "government" ? { category:record.type,organization:record.organization,revision:record.revision } : {}),
+      interpretationNotes: record.interpretationNotes
+    } }];
   }));
   const instructions = [
     `Задача в правовой системе RPM: ${legalModes[mode]}. Ответ на русском.`,

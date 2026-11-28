@@ -105,6 +105,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { messages } = payload;
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
+    if (messages[0].content.startsWith("Проверь одежду RP-персонажа")) {
+      const { outfit } = JSON.parse(modelContext);
+      const quote = outfit === "fixture-unknown" ? "Вымышленное правило." : "ЗАПРЕЩЕНЫ ПЛАЩИ";
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ verdict:"Запрещено",quote }) } }] });
+    }
     if (modelContext.includes("mock-provider-unavailable")) {
       return Response.json({ error: { message: "Fixture unavailable" } }, { status: 503 });
     }
@@ -477,6 +482,50 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal(generation.status, 200);
   assert.equal(generation.data.aiDraft, true);
   assert.match(modelContext, /Устав Мэрии/u);
+  const checkDress = outfit => send("/api/workspace/government/dress-check", {
+    method:"POST",cookie,body:{outfit,situation:"work"}
+  });
+  assert.equal((await checkDress("Плащ")).data.verdict, "Запрещено");
+  assert.equal((await checkDress("fixture-unknown")).data.verdict, "Недостаточно информации");
+  const governmentQuestion = await send("/api/attorney-assist", { method:"POST",cookie,body:{
+    mode:"government",format:"structured",caseData:{ description:"Устав Мэрии, глава VI, статья 16" }
+  } });
+  assert.equal(governmentQuestion.status, 200);
+  assert.ok(governmentQuestion.data.citations.some(citation => citation.status === "Подтверждено" && citation.source.documentId === "charter-municipality"));
+  const editionPath = "/api/workspace/government/editions";
+  const draftEdition = { documentId:"municipality-fixture",name:"Справка для теста редакций",category:"reference",
+    source:"Тестовый источник",date:"2026-11-29",body:"Точное содержание первого экземпляра." };
+  assert.equal((await send(editionPath,{method:"POST",cookie,body:draftEdition})).status,403);
+  const addEdition = body => send(editionPath,{method:"POST",cookie:owner.cookie,body});
+  const editionStatus = (id,action) => send(editionPath + "/" + id,{ method:"PATCH",cookie:owner.cookie,body:{action} });
+  const firstEdition = await addEdition(draftEdition);
+  assert.equal(firstEdition.status,201);
+  assert.equal((await addEdition(draftEdition)).status,409);
+  const metadataUpdate = await send(editionPath + "/" + firstEdition.data.id,{
+    method:"PATCH",cookie:owner.cookie,body:{ ...draftEdition,action:"metadata",source:"Уточнённый источник" }
+  });
+  assert.equal(metadataUpdate.data.source,"Уточнённый источник");
+  assert.equal((await editionStatus(firstEdition.data.id,"publish")).status,200);
+  assert.equal((await send("/api/documents/municipality-fixture",{cookie})).data.fullText,draftEdition.body);
+  const secondEdition = await addEdition({ ...draftEdition,body:"Точное содержание второго экземпляра." });
+  assert.equal(secondEdition.status,201);
+  assert.equal((await editionStatus(secondEdition.data.id,"publish")).status,200);
+  const mergedEdition = await send("/api/documents/municipality-fixture",{cookie});
+  assert.match(mergedEdition.data.fullText,/второго/u);
+  assert.equal(mergedEdition.data.history.length,1);
+  assert.equal((await editionStatus(secondEdition.data.id,"archive")).status,200);
+  assert.equal((await send("/api/documents/municipality-fixture",{cookie})).status,404);
+  const bundledAttestation = (await send("/api/documents/municipality-attestation",{cookie})).data;
+  const archivedBundled = await editionStatus("municipality-attestation","archive");
+  assert.equal(archivedBundled.status,200);
+  assert.equal((await send("/api/documents/municipality-attestation",{cookie})).status,404);
+  assert.equal((await editionStatus(archivedBundled.data.id,"publish")).status,200);
+  const restoredBundled = (await send("/api/documents/municipality-attestation",{cookie})).data;
+  assert.equal(restoredBundled.fullText,bundledAttestation.fullText);
+  assert.deepEqual(restoredBundled.history,[]);
+  const governmentPractice = await send("/api/training/attempts",{ method:"POST",cookie:owner.cookie,
+    body:{ mode:"practice",size:5,documentIds:["charter-municipality"],governmentRole:"secretary" } });
+  assert.equal(governmentPractice.status,200);
   for (const doc of imported) {
     const result = await send("/api/documents/" + doc.id, { cookie });
     assert.equal(result.status, 200);
@@ -1203,6 +1252,13 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await buyerPage.locator("#governmentContent output").textContent(), "/advocate Fixture_Nick");
       await nick.fill("Another_Nick");
       assert.equal(await check.inputValue(), "unchecked");
+      await check.selectOption("clear");
+      await buyerPage.locator("#governmentContent").getByRole("button", { name: "Открыть новое дело" }).click();
+      const draftCase = buyerPage.locator("#practiceCaseEditor");
+      await draftCase.waitFor();
+      assert.equal(await draftCase.getByLabel("Название дела").inputValue(),"УДО · Another_Nick");
+      await buyerPage.goto(origin + "/?tab=government&section=parole");
+      await buyerPage.locator("#governmentContent").getByLabel("Количество звёзд").waitFor();
       await governmentNav.getByRole("link", { name: "Удостоверение", exact: true }).click();
       await buyerPage.getByLabel("RP-имя и фамилия").fill("Fixture Name");
       await buyerPage.getByLabel("Вариант").selectOption("female");
@@ -1216,15 +1272,25 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await governmentNav.getByRole("link", { name: "Аттестации" }).click();
       await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).last().waitFor();
       assert.equal(await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).count(), 2);
+      await buyerPage.getByRole("link", { name: "Подготовиться к аттестации", exact: true }).first().click();
+      await buyerPage.waitForFunction(() => document.querySelector('#setup [name="governmentRole"]')?.value === "secretary");
+      await buyerPage.goto(origin + "/?tab=government&section=attestation");
+      await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).first().waitFor();
       assert.ok(await buyerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Government @ 390");
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
         await buyerPage.screenshot({ path: ".workspace-test/government-attestations.png", fullPage: true });
+        await governmentNav.getByRole("link", { name: "Government Assistant", exact: true }).click();
+        await buyerPage.getByRole("heading", { name: "RPM Government Assistant", exact: true }).waitFor();
+        await buyerPage.screenshot({ path: ".workspace-test/government-assistant.png", fullPage: true });
       }
       await governmentNav.getByRole("link", { name: "Конструктор лекций" }).click();
       await buyerPage.getByLabel("Название", { exact: true }).fill("Лекция браузерной проверки");
       await buyerPage.getByLabel("Тема", { exact: true }).fill("Государственная служба");
       await buyerPage.getByLabel("Режим подготовки").selectOption("official");
       assert.equal(await buyerPage.getByRole("button", { name: "Создать черновик ИИ" }).isVisible(), false);
+      await buyerPage.getByLabel("Правовая ссылка для сверки").fill("Устав Мэрии, глава VI, статья 16");
+      await buyerPage.getByRole("button",{name:"Сверить правовую ссылку"}).click();
+      await buyerPage.getByText("Норма подтверждена.",{exact:true}).waitFor();
       await buyerPage.getByLabel("Текст лекции").fill("## Введение\nТестовый материал\n## Заключение\nВывод");
       await buyerPage.getByText("Сохранено.", { exact: true }).waitFor();
       await buyerPage.getByRole("button", { name: "Телесуфлёр" }).click();

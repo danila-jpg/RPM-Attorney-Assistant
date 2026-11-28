@@ -179,8 +179,11 @@ form.addEventListener("submit", async event => {
   byId("exercise").hidden = true;
   try {
     mode = fields.mode.value;
+    const governmentRole = fields.governmentRole.value;
     attempt = await request("/api/training/attempts", "POST", {
-      mode, size: Number(fields.size.value), documentIds: selectedIds.size ? [...selectedIds] : [fields.documents.value].filter(Boolean)
+      mode, size: Number(fields.size.value),
+      documentIds: governmentRole ? ["charter-municipality"] : selectedIds.size ? [...selectedIds] : [fields.documents.value].filter(Boolean),
+      ...(governmentRole ? { governmentRole } : {})
     });
     index = 0;
     byId("resumeTraining").hidden = true;
@@ -191,7 +194,9 @@ form.addEventListener("submit", async event => {
   finally { start.disabled = false; }
 });
 function selectFromLink() {
-  const id = new URL(location.href).searchParams.get("doc");
+  const params = new URL(location.href).searchParams;
+  const id = params.get("doc");
+  if (params.has("governmentRole")) fields.governmentRole.value = params.get("governmentRole");
   const doc = documents.find(item => item.id === id);
   if (!doc || selectedIds.has(id)) return;
   selectedIds.clear();

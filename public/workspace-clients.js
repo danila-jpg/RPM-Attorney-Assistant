@@ -1,6 +1,7 @@
 import { byId, element, request } from "./workspace-common.js";
 import { showCasesView } from "./practice-cases.js";
-import { showOverview } from "./practice-finance.js";
+import { openGovernmentService, showOverview } from "./practice-finance.js";
+import { takeCrmDraft } from "./government-crm.js";
 import { showTasks } from "./practice-tasks.js";
 import { renderPracticeAi } from "./practice-ai.js";
 import { showDocuments } from "./practice-documents.js";
@@ -291,7 +292,18 @@ byId("practiceStartGuide").addEventListener("click", () => guideStep(0));
 
 export function openView() {
   const panel = new URL(location.href).searchParams.get("practice");
+  if (panel === "government-draft") {
+    const draft = takeCrmDraft();
+    if (draft?.kind === "case") return showCasesView(undefined,undefined,true,draft);
+    if (draft?.kind === "service") return openGovernmentService(draft);
+    if (draft?.kind === "client") {
+      byId("practiceClientsTab").click();
+      edit({ rp_name:draft.name,notes:draft.description });
+    }
+    return load(page);
+  }
   if (panel === "tasks") return showTasks();
+  if (panel === "documents") return showDocuments();
   if (panel === "overview") {
     byId("practiceOverviewTab").click();
     return load(page);

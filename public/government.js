@@ -1,4 +1,6 @@
 import { byId, element, request, sourceLink } from "./workspace-common.js";
+import { openCrmDraft } from "./government-crm.js";
+import { favoriteControl } from "./workspace-personal.js";
 
 const navigation = byId("governmentNavigation");
 const content = byId("governmentContent");
@@ -15,6 +17,7 @@ const sections = [
   ["roleplay", "RP-отыгровки", "≡", "Команды оформления документов для УДО."],
   ["parole", "Помощник по УДО", "✓", "Тарифы, комиссия, ограничения и чек-лист оформления."],
   ["attestation", "Аттестации", "☷", "Официальные формы секретаря и председателя."],
+  ["assistant", "Government Assistant", "⚖", "Вопросы о госслужбе с проверяемыми ссылками."],
   ["salary", "Заработные платы", "↗", "Таблица выплат и калькулятор игровых надбавок."],
   ["lecture", "Конструктор лекций", "▤", "Учебные черновики, самостоятельная подготовка и телесуфлёр."],
   ["families", "Регистрация семей", "◇", "Официальный список семей в Discord."],
@@ -61,11 +64,12 @@ async function copy(text, status) {
   }
 }
 async function documentById(id) {
-  if (!loaded.has(id)) loaded.set(id, request("/api/documents/" + id).catch(error => {
-    loaded.delete(id);
-    throw error;
-  }));
+  if (!loaded.has(id)) loaded.set(id, request("/api/documents/" + id).finally(() => loaded.delete(id)));
   return loaded.get(id);
+}
+async function materialCatalog() {
+  const catalog = await request("/api/documents");
+  return catalog.filter(doc => doc.organization === "Мэрия");
 }
 function sources(docs) {
   const list = node("ul");
@@ -88,7 +92,7 @@ async function home() {
     card.append(node("p", description), link("Открыть: " + title, sectionUrl(id)));
     return card;
   }));
-  const docs = await Promise.all(Object.values(documents).map(documentById));
+  const docs = await Promise.all((await materialCatalog()).map(doc => documentById(doc.id)));
   term.addEventListener("input", () => {
     const query = term.value.trim().toLocaleLowerCase("ru");
     results.replaceChildren();
@@ -114,8 +118,10 @@ async function home() {
 async function sourcePanel(id) {
   const doc = await documentById(id);
   const card = panel(doc.name);
+  const status = node("p",null,{role:"status"});
   card.append(node("p", doc.revision + " · " + doc.source),
-    link("Открыть в библиотеке и найти положение", sourceLink(id)));
+    link("Открыть в библиотеке и найти положение", sourceLink(id)),
+    favoriteControl("document",id,status),status);
   return card;
 }
 function variantCommands(text, feminine) {
@@ -146,6 +152,57 @@ async function dressCode() {
     grid.append(group);
   }
   card.append(grid, link("Оригинал дресс-кода", sourceLink(doc.id)));
+  const ai = panel("Проверить одежду через ИИ");
+  const outfit = field(ai,"Одежда RP-персонажа",node("textarea",null,{maxlength:1200}));
+  const situation = field(ai,"Когда и где",select([["unknown","Не уточнено"],["work","Рабочее время"],["onsite","Нерабочее время в Мэрии"],["offsite","Нерабочее время вне Мэрии"]]));
+  const result = node("div",null,{role:"status"});
+  const check = action("Проверить",async () => {
+    check.disabled = true;
+    try {
+      const verdict = await aiRequest("/api/workspace/government/dress-check",{outfit:outfit.value,situation:situation.value});
+      result.replaceChildren(node("h3",verdict.verdict));
+      if (verdict.quote) result.append(node("blockquote",verdict.quote));
+      result.append(link("Источник",verdict.href));
+    } catch (error) { result.textContent = error.message; }
+    finally { check.disabled = false; }
+  });
+  ai.append(check,result);
+  card.append(ai);
+  return card;
+}
+async function aiRequest(path, body) {
+  const response = await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),
+    signal:AbortSignal.timeout(38000)});
+  window.rpmRedirectExpiredSession?.(response);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Не удалось получить ответ.");
+  return data;
+}
+function assistant() {
+  const card = panel("RPM Government Assistant");
+  const question = field(card,"Вопрос по государственной службе RPM",node("textarea",null,{maxlength:1600}));
+  const result = node("div",null,{role:"status"});
+  const submit = action("Спросить Government Assistant",async () => {
+    if (!question.value.trim()) { result.textContent = "Введите вопрос."; return; }
+    submit.disabled = true;
+    result.textContent = "Поиск оснований…";
+    try {
+      const reply = await aiRequest("/api/attorney-assist",{ mode:"government",format:"structured",caseData:{description:question.value} });
+      const verified = (reply.citations || []).filter(item => item.status === "Подтверждено" && item.source?.documentId);
+      result.replaceChildren(node("p",verified.length ? reply.summary : "Подтверждённых оснований недостаточно. Уточните вопрос или откройте материалы Мэрии."));
+      if (verified.length) {
+        const list = node("ul");
+        for (const item of verified) {
+          const row = node("li");
+          row.append(link(item.reference,sourceLink(item.source.documentId,item.source.anchor)));
+          list.append(row);
+        }
+        result.append(list);
+      }
+    } catch (error) { result.textContent = error.message; }
+    finally { submit.disabled = false; }
+  });
+  card.append(submit,result);
   return card;
 }
 async function roleplay(identity) {
@@ -187,8 +244,20 @@ async function roleplay(identity) {
   preview.addEventListener("input", renderControls);
   variant.addEventListener("change", generate);
   inputs.forEach(input => input.addEventListener("input", generate));
-  card.append(commands, action("Копировать всю отыгровку", () => copy(preview.value, status)),
-    status, link("Исходный шаблон", sourceLink(doc.id)));
+  const save = action("Сохранить вариант в документах CRM",async () => {
+    if (!preview.value.trim()) return;
+    save.disabled = true;
+    try {
+      await request("/api/workspace/practice/documents","POST",{
+        kind:"other",title:doc.name + " · RP-шаблон",body:preview.value
+      });
+      status.textContent = "Вариант сохранён в редакторе документов CRM.";
+    } catch (error) { status.textContent = error.message; }
+    finally { save.disabled = false; }
+  });
+  card.append(commands, action("Копировать всю отыгровку", () => copy(preview.value, status)),save,
+    link("Мои сохранённые документы", "/?tab=clients&practice=documents"),
+    favoriteControl("document",doc.id,status),status, link("Исходный шаблон", sourceLink(doc.id)));
   generate();
   return card;
 }
@@ -219,14 +288,28 @@ async function parole() {
     card.append(label);
   }
   const nick = field(card, "RP-никнейм", node("input", null, { type: "text", maxlength: "64" }));
+  const article = field(card,"Статья (необязательно)",node("input",null,{maxlength:120}));
+  const notes = field(card,"Заметки для CRM",node("textarea",null,{maxlength:1500}));
   const command = node("output");
   const status = node("p", null, { role: "status" });
   const button = action("Копировать команду", () => copy(command.textContent, status));
+  const crm = [
+    ["client","Открыть карточку клиента"],["case","Открыть новое дело"],["service","Открыть новую услугу"]
+  ].map(([kind,title]) => action(title, () => {
+    const [minutes,price,commission] = paroleRates[Number(stars.value)];
+    const description = [
+      `УДО · ${nick.value.trim()} · звёзд: ${Number(stars.value)+1} · срок: ${minutes} мин`,
+      `Стоимость УДО: ${formatRP(price)}. Предполагаемая комиссия: ${formatRP(commission)}.`,
+      article.value.trim() && "Указанная статья: " + article.value.trim(), notes.value.trim()
+    ].filter(Boolean).join("\n");
+    openCrmDraft({ kind, name:nick.value.trim(), title:"УДО · " + nick.value.trim(), description });
+  }));
   function updateCommand() {
     const value = nick.value.trim();
     const valid = check.value === "clear" && /^[\p{L}\p{N}_ .-]+$/u.test(value);
     command.textContent = valid ? "/advocate " + value : "";
     button.disabled = !valid;
+    crm.forEach(item => { item.disabled = !valid; });
     warning.textContent = check.value === "blocked" ? "Гражданин находится в чёрном списке. Выдавать УДО запрещено." : "";
   }
   check.addEventListener("change", updateCommand);
@@ -237,6 +320,9 @@ async function parole() {
   updateCommand();
   card.append(command, button, status, link("Отыгровка оформления документов", sectionUrl("roleplay")),
     link("Правила выдачи УДО", sourceLink(doc.id)));
+  const actions = node("div",null,{class:"practice-actions"});
+  actions.append(...crm);
+  card.append(node("h3","Legal CRM"),node("p","Откройте форму и проверьте данные перед сохранением. Фактически полученную комиссию добавьте вручную в платежах по услуге."),actions);
   return card;
 }
 async function attestations() {
@@ -246,21 +332,48 @@ async function attestations() {
     ["secretary","Секретарь","Вводная аттестация для секретарей."],
     ["chair","Председатель","Вводная аттестация для председателей."]
   ];
+  const trainingRoles = [
+    ["secretary","Секретарь","Приём граждан и выдача документов.",documents.charter],
+    ["chair","Председатель","Руководящие полномочия, подчинение и дисциплина.",documents.charter],
+    ["lawyer","Адвокат","Порядок УДО и нормы адвокатской деятельности.",documents.parole],
+    ["employee","Сотрудник Мэрии","Общие обязанности и служебный распорядок.",documents.charter],
+    ["manager","Руководитель отдела","Обязанности руководства и дисциплинарные меры.",documents.charter]
+  ];
+  const trainingUrl = role => "/training?doc=" + documents.charter + "&governmentRole=" + role;
   for (const [key, role, description] of forms) {
     const card = panel(role);
     const official = links.find(item => item.key === key);
     card.append(node("p", description));
     if (official) card.append(externalLink("Пройти официальную аттестацию", official.url));
-    card.append(link("Подготовиться: изучить Устав Мэрии", sourceLink(documents.charter)));
+    card.append(link("Подготовиться: изучить Устав Мэрии", sourceLink(documents.charter)),
+      link("Подготовиться к аттестации", trainingUrl(key)));
+    grid.append(card);
+  }
+  for (const item of links.filter(item => !["secretary","chair"].includes(item.key) && new URL(item.url).hostname === "docs.google.com" &&
+      /\/forms\/.*\/viewform$/u.test(new URL(item.url).pathname))) {
+    const card = panel(item.label);
+    card.append(externalLink("Пройти официальную аттестацию",item.url));
+    grid.append(card);
+  }
+  for (const [key,role,description,id] of trainingRoles) {
+    const card = panel(role + " · Тренировка");
+    card.append(node("p",description),node("p","Тренировочные результаты сохраняются в RPM Training."),
+      link("Тренироваться и открыть историю", trainingUrl(key)),
+      link("Изучить источник",sourceLink(id)),link("Спросить ИИ перед тренировкой",sectionUrl("assistant")));
     grid.append(card);
   }
   return grid;
 }
-export const salaries = [["Водитель",500],["Телохранитель",2000],["Секретарь",2800],["Председатель",4600],
-  ["Адвокат",5200],["Судья",6300],["Вице-губернатор",6800],["Губернатор",7500]];
-function salary() {
+const salaryRoles = ["Водитель","Телохранитель","Секретарь","Председатель","Адвокат","Судья","Вице-губернатор","Губернатор"];
+const sourceSalaryRoles = ["водителя","телохранителя","секретаря","председателя","адвоката","судьи","вице-губернатора","губернатора"];
+async function salary() {
+  const doc = await documentById(documents.lecture);
+  const values = new Map([...doc.fullText.matchAll(/^Зарплата\s+([\p{L}-]+)\s*[-–—]\s*(\d+(?:[ \u00a0]\d{3})*)/gimu)]
+    .map(([, role, amount]) => [role.toLowerCase(), Number(amount.replace(/\s/gu,""))]));
+  const salaries = salaryRoles.map((role,index) => [role,values.get(sourceSalaryRoles[index])]);
   const card = panel("Заработные платы");
-  card.append(node("p", "Сведения на 19.07.2026. Более новая редакция не подтверждена."));
+  const date = doc.revision?.split("-").reverse().join(".") || "не указана";
+  card.append(node("p", "Дата редакции источника · " + date + ". Суммы приведены по этой редакции."));
   const container = node("div", null, { class: "government-table" });
   const table = node("table");
   const head = table.createTHead().insertRow();
@@ -268,11 +381,16 @@ function salary() {
   const body = table.createTBody();
   for (const [role, amount] of salaries) {
     const row = body.insertRow();
-    row.append(node("th", role, { scope: "row" }), node("td", formatRP(amount)));
+    row.append(node("th", role, { scope: "row" }), node("td", amount === undefined ? "Нет данных" : formatRP(amount)));
   }
   container.append(table);
   card.append(container, node("h3", "Калькулятор надбавок"));
-  const role = field(card, "Должность", select(salaries.map(([name, amount]) => [amount, name])));
+  const known = salaries.filter(([,amount]) => Number.isSafeInteger(amount) && amount >= 0);
+  if (!known.length) {
+    card.append(node("p","В этой редакции нет подтверждённых сумм для расчёта."),link("Источник",sourceLink(doc.id)));
+    return card;
+  }
+  const role = field(card, "Должность", select(known.map(([name, amount]) => [amount, name])));
   const bonus = field(card, "Надбавка, RP", node("input", null, { type: "number", min: "0", max: "1000000000", step: "1" }));
   const result = node("output", null, { role: "status", class: "government-stat" });
   function calculate() {
@@ -286,7 +404,7 @@ function salary() {
 }
 async function materials() {
   const card = panel("Материалы Мэрии");
-  card.append(sources(await Promise.all(Object.values(documents).map(documentById))));
+  card.append(sources(await materialCatalog()));
   return card;
 }
 async function usefulLinks() {
@@ -310,7 +428,7 @@ async function families() {
 const render = {
   home, charter: () => sourcePanel(documents.charter), dress: dressCode,
   identity: () => roleplay(true), roleplay: () => roleplay(false), parole, attestation: attestations, salary, materials,
-  links: usefulLinks, families, lecture: async () => (await import("./lecture-studio.js")).lectureStudio()
+  links: usefulLinks, families, assistant, lecture: async () => (await import("./lecture-studio.js")).lectureStudio()
 };
 export async function openView(url) {
   const version = ++activeVersion;

@@ -129,7 +129,7 @@ async function load() {
   }
 }
 
-export async function showCasesView(prefillClient, caseId, create = false) {
+export async function showCasesView(prefillClient, caseId, create = false, prefill) {
   const version = ++openVersion;
   visible = true;
   showPracticePanel("Cases");
@@ -138,7 +138,9 @@ export async function showCasesView(prefillClient, caseId, create = false) {
     const selected = cases.find(item => item.id === caseId);
     if (selected) edit(selected);
   } else if (prefillClient || create) {
-    edit({ client_id: prefillClient });
+    const matching = prefill ? clients.filter(item => !item.archived_at && item.rp_name === prefill.name) : [];
+    edit({ client_id: prefillClient || (matching.length === 1 ? matching[0].id : undefined),
+      title:prefill?.title, details:prefill ? { description:prefill.description } : undefined });
   }
 }
 

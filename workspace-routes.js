@@ -6,6 +6,8 @@ import { registerPracticeFinance } from "./practice-finance.js";
 import { registerPracticeTasks } from "./practice-tasks.js";
 import { registerPracticeDocuments } from "./practice-documents.js";
 import registerLectures from "./lecture-routes.js";
+import registerGovernmentEditions from "./government-editions.js";
+import registerGovernmentDress from "./government-dress.js";
 import { requestLimit } from "./request-limits.js";
 import bcrypt from "bcryptjs";
 import { citation, documentDisplayText, documentEntries, resolveNorm, searchableEntries } from "./documents.js";
@@ -50,7 +52,7 @@ function route(handler) {
   };
 }
 
-export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, getDocuments, sendWorkspace, generateLecture }) {
+export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, loadBundledLaws, getDocuments, sendWorkspace, generateText }) {
   const requireSession = (req, res, next) => {
     if (req.adminSessionVerified) return next();
     return res.status(401).json({ error: "Войдите через /admin-login для управления сессиями и паролем." });
@@ -62,7 +64,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
   };
   app.use(["/api/documents", "/api/training", "/api/workspace"], requireWorkspaceSession);
-  registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateLecture });
+  registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateText });
+  registerGovernmentEditions(app, { pool, route, loadBundledLaws });
+  registerGovernmentDress(app, { pool, route, loadLaws, getDocuments, generate: generateText });
   const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
   const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);
   app.use("/api/workspace/practice", (req, res, next) =>
@@ -567,7 +571,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   const crmAnnouncementId = "4cb660fd-d4db-4c4c-b1ae-74420fa45609";
   const governmentAnnouncementId = "54a88a13-2a7d-48be-a958-072efbff7bd6";
   const lectureAnnouncementId = "f47121e8-5e1f-49a7-b2cd-86c3ae128f43";
-  const buyerAnnouncementIds = [crmAnnouncementId, governmentAnnouncementId, lectureAnnouncementId];
+  const governmentAssistantAnnouncementId = "2d22b9da-7e8f-4f3e-8f52-fe40a96cf1ae";
+  const buyerAnnouncementIds = [crmAnnouncementId, governmentAnnouncementId, lectureAnnouncementId, governmentAssistantAnnouncementId];
   const governmentAnnouncementTitle = "RPM Attorney Assistant v0.9.1 · Мэрия и государственная служба";
   const governmentAnnouncement = {
     paragraphs: ["Открыт раздел «Мэрия и государственная служба». В нём доступны Устав Мэрии, дресс-код, конструктор удостоверения, RP-отыгровки, помощник по УДО, официальные ссылки на аттестации и калькулятор надбавок."],
@@ -593,6 +598,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   app.post("/api/workspace/announcements/government-092", publishRelease(lectureAnnouncementId,
     "RPM Attorney Assistant v0.9.2 · RPM AI Lecture Studio",
     "Открыт конструктор лекций с учебными черновиками Gemini, самостоятельной подготовкой, библиотекой версий и телесуфлёром."));
+  app.post("/api/workspace/announcements/government-093", publishRelease(governmentAssistantAnnouncementId,
+    "RPM Attorney Assistant v0.9.3 · RPM Government Assistant",
+    "Доступны ИИ-помощник госслужащего, проверка дресс-кода по источнику, тренировки и перенос черновиков УДО в CRM."));
   const ankAnnouncement = {
     paragraphs: [
       "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
@@ -696,14 +704,15 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   }
 
   app.post("/api/training/attempts", requestLimit(pool, "training:attempt", 15, 60_000), route(async (req, res) => {
-    const { mode, size, documentIds } = req.body || {};
+    const { mode, size, documentIds, governmentRole } = req.body || {};
     if (!["cards", "quiz", "practice", "exam"].includes(mode) || ![5, 10, 20].includes(size) ||
         !Array.isArray(documentIds) || !documentIds.length || documentIds.length > 50 ||
-        documentIds.some(id => typeof id !== "string" || id.length > 100)) {
+        documentIds.some(id => typeof id !== "string" || id.length > 100) ||
+        (governmentRole !== undefined && !["secretary","chair","lawyer","employee","manager"].includes(governmentRole))) {
       return res.status(400).json({ error: "Выберите документы, режим и размер." });
     }
-    const docs = getDocuments(await loadLaws()).filter(doc => documentIds.includes(doc.id));
-    const questions = makeQuestions(docs, mode, size);
+    const docs = getDocuments(await loadLaws()).filter(doc => governmentRole ? doc.id === "charter-municipality" : documentIds.includes(doc.id));
+    const questions = makeQuestions(docs, mode, size, governmentRole);
     if (!questions.length || (["quiz", "exam"].includes(mode) && questions.length !== size)) {
       return res.status(422).json({ error: "Для выбранного размера недостаточно однозначных вопросов. Выберите больше документов или меньший размер." });
     }

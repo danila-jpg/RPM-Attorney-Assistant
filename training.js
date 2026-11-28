@@ -7,8 +7,20 @@ const scenarios = [
     explanation: "В выбранном пункте перечислены оба действия. Для оценки эпизода потребуются запись задержания или иные доказательства того, что сотрудник сообщил гражданину." },
   { documentId: "charter-cpd", chapter: "II", article: "", point: "2.5", quote: "хранением в течение 72 часов",
     prompt: "В вымышленном RP-деле офицер CPD удалил видеозапись процессуального действия через сутки. Какой пункт устава следует проверить в первую очередь?",
-    explanation: "В этом пункте установлены фиксация процессуальных действий и срок хранения записи. Для оценки эпизода важны время записи и подтверждение её удаления." }
+    explanation: "В этом пункте установлены фиксация процессуальных действий и срок хранения записи. Для оценки эпизода важны время записи и подтверждение её удаления." },
+  { documentId:"charter-municipality",chapter:"VI",article:"16",kind:"article",
+    quote:"направить гражданина к нужному специалисту",
+    prompt:"Посетитель просит секретаря решить вопрос вне его обязанностей. Какая статья объясняет, как следует ответить?",
+    explanation:"Статья 16 предписывает направить посетителя к специалисту, если вопрос вне обязанностей сотрудника." }
 ];
+
+export const governmentTraining = Object.freeze({
+  secretary: ["8","9","10","15","16","17","23","24"],
+  chair: ["4","5","6","7","13","14","20","21","22"],
+  lawyer: ["2","8","9","10","11","12","16","17","27"],
+  employee: ["1","2","3","8","9","10","11","12","18","19"],
+  manager: ["4","5","6","7","13","14","20","21","22","23","24"]
+});
 
 function shuffle(items) {
   const output = [...items];
@@ -59,7 +71,7 @@ export function validateQuestion(question) {
     choices.every(choice => /^(\p{Lu}|\d)/u.test(choice) === /^(\p{Lu}|\d)/u.test(choices[0]));
 }
 
-export function makeQuestions(documents, mode, size) {
+export function makeQuestions(documents, mode, size, governmentRole) {
   const groups = documents.filter(doc => doc.status !== "archived" && (doc.source || doc.articles?.length || doc.sections?.length)).map(doc => {
     const revision = doc.revision || 'снимок ' + createHash('sha256')
       .update(doc.fullText || JSON.stringify([doc.articles, doc.sections])).digest('hex').slice(0, 12);
@@ -70,11 +82,13 @@ export function makeQuestions(documents, mode, size) {
       label: entry.kind === "point" ? "Пункт " + entry.point : "Статья " + entry.article,
       body: optionText(entry),
       scenario: scenarios.find(item => item.documentId === doc.id && item.chapter === entry.chapter &&
-        item.article === entry.article && item.point === entry.point && entry.kind === "point" && entry.text.includes(item.quote))
+        item.article === entry.article && (item.point || "") === entry.point &&
+        entry.kind === (item.kind || "point") && entry.text.includes(item.quote))
     }));
   });
   const questions = groups.flatMap(entries => entries.flatMap(entry => {
     const { scenario, body, label, kind, number, ...target } = entry;
+    if (governmentRole && (target.documentId !== "charter-municipality" || !governmentTraining[governmentRole]?.includes(number))) return [];
     const base = { ...target, explanation: "Источник — " + target.reference + ". Сверьте формулировку с цитатой из указанной редакции." };
     if (mode === "cards") {
       const question = { ...base, type: "cards", prompt: target.reference, choices: [] };

@@ -13,6 +13,7 @@ import registerCustomerAuth from "./customer-auth-routes.js";
 import { citation, lawArticles, resolveNorm, searchableEntries } from "./documents.js";
 import { legalModes, runLegalAnalysis } from "./legal-engine.js";
 import registerWorkspace from "./workspace-routes.js";
+import { mergeGovernmentEditions } from "./government-editions.js";
 import { appearanceRevision } from "./appearance.js";
 import { migrateWorkspace } from "./workspace-migrations.js";
 import { registerLiveAssistant } from "./live-assistant.js";
@@ -1453,8 +1454,17 @@ function countLawArticles(documents) {
     .reduce((count, doc) => count + lawArticles(doc).length, 0);
 }
 
-async function loadLaws() {
+async function loadBundledLaws() {
   return JSON.parse(await fs.readFile(LAWS_FILE, "utf8"));
+}
+
+async function loadLaws() {
+  const data = await loadBundledLaws();
+  try { return await mergeGovernmentEditions(pool, data); }
+  catch (error) {
+    if (error.code === "42P01" && process.env.RENDER !== "true") return data;
+    throw error;
+  }
 }
 
 function getSearchCorpus(documents) {
@@ -1479,8 +1489,8 @@ function getSearchCorpus(documents) {
 }
 
 registerWorkspace(app, {
-  pool, requireAdmin, loadLaws, getDocuments, sendWorkspace,
-  generateLecture: client && (async (messages, maxTokens) => {
+  pool, requireAdmin, loadLaws, loadBundledLaws, getDocuments, sendWorkspace,
+  generateText: client && (async (messages, maxTokens) => {
     const completion = await client.chat.completions.create({ model: MODEL, messages, max_tokens: maxTokens });
     return completion.choices?.[0]?.message?.content;
   })
@@ -1553,7 +1563,7 @@ app.put("/api/laws", async (req, res) => {
       });
     }
 
-    const previous = await loadLaws();
+    const previous = await loadBundledLaws();
     const documents = [...incoming, ...getDocuments(previous).filter(doc => doc.type && doc.type !== "law" &&
       !incoming.some(item => item.id === doc.id))];
     const previousLaws = getDocuments(previous).filter(doc => !doc.type || doc.type === "law");
@@ -2933,13 +2943,18 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
         error: "Неизвестный режим анализа."
       });
     }
+    if (mode === "government" && (typeof caseData.description !== "string" || !caseData.description.trim() || caseData.description.length > 1600 ||
+        JSON.stringify(caseData).length > 2200 || officerAnswer.length)) {
+      return res.status(400).json({ error:"Укажите вопрос по госслужбе объёмом до 1600 символов." });
+    }
 
     const lawData = await loadLaws();
 
     const documents = selectRevision(getDocuments(lawData), lawData.archivedDocuments || [], revisionId);
     if (!documents) return res.status(422).json({ error: "Редакция недоступна для анализа." });
     const sourceEdition = documents.length === 1 ? revisionInfo(documents[0]) : null;
-    const allArticles = getSearchCorpus(documents);
+    const allArticles = getSearchCorpus(mode === "government" ?
+      documents.filter(doc => doc.organization === "Мэрия" || doc.type === "law" || doc.id === "charter-university") : documents);
 
     let searchText = [
       caseData?.actionType,

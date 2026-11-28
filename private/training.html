@@ -2,6 +2,12 @@
   <h1>RPM Training</h1>
   <section class="panel">
     <form id="setup">
+      <label>Государственная служба <select name="governmentRole" aria-label="Государственная служба">
+        <option value="">Общая тренировка</option><option value="secretary">Секретарь</option>
+        <option value="chair">Председатель</option><option value="lawyer">Адвокат</option>
+        <option value="employee">Сотрудник Мэрии</option><option value="manager">Руководитель отдела</option>
+      </select></label>
+      <p>Профиль госслужбы подбирает тренировочные вопросы по Уставу Мэрии. Результаты учитываются только в RPM Training.</p>
       <div class="grid">
         <label>Категория<select name="category"><option value="law">Законодательство</option><option value="charters">Обучение по уставам</option></select></label>
         <label id="organization" hidden>Организация<select name="organization"></select></label>

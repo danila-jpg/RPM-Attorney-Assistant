@@ -11,7 +11,8 @@ const topics = ["Устройство Правительства RPM","Обяз�
   "Единый процессуальный кодекс","Судебная система","Государственный надзор","Субординация",
   "Служебная дисциплина","Дресс-код","Трудоустройство в Мэрию","Государственные организации"];
 const checklist = ["Уточнить тему, аудиторию и место","Подготовить текст лично без нейросетей и готовых заготовок",
-  "Проверить факты и правовые ссылки","Передать текст преподавателю на проверку","Подготовить ответы на вопросы"];
+  "Проверить факты и правовые ссылки","Передать текст преподавателю на проверку",
+  "Подтвердить участие минимум четырёх студентов и соблюдение условий голосового выступления","Подготовить ответы на вопросы"];
 const btn = (label, callback) => {
   const node = element("button", label, { type: "button", class: "secondary" });
   node.addEventListener("click", callback);
@@ -41,7 +42,7 @@ function teleprompter(title, text) {
   const toolbar = element("div", null, { class: "practice-actions" });
   const transcript = element("div", null, { class: "lecture-transcript", tabindex: "0" });
   const sections = text.split(/\n(?=#{1,6}\s)/u).filter(Boolean);
-  transcript.append(...sections.map(part => element("p", part)));
+  transcript.append(...sections.map(part => element("p", part.replace(/^#{1,6}\s+/gmu,""))));
   const size = field(toolbar, "Шрифт", input(2, { type: "range", min: "18", max: "60", value: "30" }));
   const speed = field(toolbar, "Скорость", input(3, { type: "range", min: "10", max: "180", value: "50" }));
   const jump = field(toolbar, "Раздел", choose(sections.map((part,index) => [index, part.split("\n")[0].replace(/^#+\s*/u,"").slice(0,60)])));
@@ -113,6 +114,23 @@ export async function lectureStudio() {
     element("a","Открыть регламент",{ href: sourceLink("municipality-lecture") }),
     element("a","Проверить нормы в библиотеке",{ href: "/charters" }));
   for (const step of checklist) field(official, step, element("input", null, { type: "checkbox" }));
+  const citationInput = field(official,"Правовая ссылка для сверки",input(600,{
+    placeholder:"Устав Мэрии, глава VI, статья 16"
+  }));
+  const citationResult = element("div",null,{role:"status"});
+  const verify = btn("Сверить правовую ссылку",async () => {
+    if (!citationInput.value.trim()) return;
+    verify.disabled = true;
+    try {
+      const result = await request("/api/documents/resolve?" + new URLSearchParams({q:citationInput.value}));
+      citationResult.replaceChildren(element("p",result.message));
+      for (const match of result.matches) {
+        citationResult.append(element("a",match.reference,{href:sourceLink(match.documentId,match.id)}),element("blockquote",match.text));
+      }
+    } catch (error) { citationResult.textContent = error.message; }
+    finally { verify.disabled = false; }
+  });
+  official.append(verify,citationResult);
   const assistant = box("Черновик ИИ");
   const details = element("div", null, { class: "government-grid" });
   const contextFields = ["Организация","Должность выступающего","Аудитория","Уровень сложности","Стиль"].map(label =>
@@ -128,6 +146,7 @@ export async function lectureStudio() {
   const sources = field(assistant,"До четырёх источников из библиотеки",element("select",null,{multiple:"",size:5}));
   sources.append(...catalog.map(doc => element("option",doc.name,{value:doc.id})));
   const body = field(editor,"Текст лекции",element("textarea",null,{maxlength:24000,rows:16}));
+  const preview = element("article",null,{class:"panel",hidden:""});
   const count = element("p");
   const feedback = element("p",null,{role:"status"});
   const attribution = element("p");
@@ -166,6 +185,7 @@ export async function lectureStudio() {
     title.value = item?.title || "";
     topic.value = item?.topic || "";
     body.value = item?.body || "";
+    preview.hidden = true;
     versions = item?.versions || [];
     dirty = false;
     purpose.value = "study";
@@ -175,6 +195,7 @@ export async function lectureStudio() {
   }
   function schedule() {
     dirty = true;
+    preview.hidden = true;
     describe();
     clearTimeout(timer);
     timer = setTimeout(save, 1200);
@@ -272,6 +293,23 @@ export async function lectureStudio() {
     }),
     btn("Заголовок",() => { body.setRangeText("## Заголовок\n",body.selectionStart,body.selectionEnd,"end"); schedule(); body.focus(); }),
     btn("Пункт списка",() => { body.setRangeText("- Пункт\n",body.selectionStart,body.selectionEnd,"end"); schedule(); body.focus(); }),
+    btn("Предпросмотр",() => {
+      preview.hidden = !preview.hidden;
+      if (preview.hidden) return;
+      preview.replaceChildren();
+      let list;
+      for (const line of body.value.split(/\r?\n/u)) {
+        const heading = line.match(/^#{1,6}\s+(.+)$/u);
+        const item = line.match(/^[-*]\s+(.+)$/u);
+        if (item) {
+          if (!list) { list = element("ul"); preview.append(list); }
+          list.append(element("li",item[1]));
+        } else {
+          list = undefined;
+          if (line.trim()) preview.append(element(heading ? "h3" : "p",heading?.[1] || line));
+        }
+      }
+    }),
     btn("Копировать",async () => {
       try { await navigator.clipboard.writeText(body.value); feedback.textContent = "Скопировано."; }
       catch { feedback.textContent = "Выделите текст для ручного копирования."; }
@@ -284,7 +322,7 @@ export async function lectureStudio() {
     btn("Печать / PDF",() => printDocument({ title:title.value,body:body.value })),
     btn("Телесуфлёр",() => teleprompter(title.value || "Лекция",body.value)));
   library.append(btn("Новая лекция",() => open(null)));
-  editor.append(official,assistant,attribution,count,controls,feedback);
+  editor.append(official,assistant,attribution,count,controls,preview,feedback);
   root.append(library,editor);
   set(null);
   await load();
