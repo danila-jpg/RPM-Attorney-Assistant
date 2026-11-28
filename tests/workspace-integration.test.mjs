@@ -1189,7 +1189,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await buyerPage.getByLabel("Вариант").selectOption("female");
       assert.match(await buyerPage.getByLabel("Редактируемая отыгровка").inputValue(), /продемонстрировала[\s\S]*Fixture Name/u);
       await governmentNav.getByRole("link", { name: "Заработные платы" }).click();
-      await buyerPage.getByLabel("Должность", { exact: true }).selectOption("7500");
+      await buyerPage.locator("#governmentContent").getByRole("combobox", { name: "Должность", exact: true }).selectOption({ value: "7500" });
       await buyerPage.getByLabel("Надбавка, RP").fill("500");
       assert.match((await buyerPage.locator("#governmentContent output").textContent()).replace(/\s/gu," "), /8 000 RP/u);
       await governmentNav.getByRole("link", { name: "Регистрация семей" }).click();
