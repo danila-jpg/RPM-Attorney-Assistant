@@ -581,6 +581,19 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const registered = await register(registration);
     assert.equal(registered.status, 200, JSON.stringify(registered.data));
     assert.ok(registered.cookie);
+    const anotherSession = await send("/api/customer/login", {
+      method: "POST", body: { username: registration.username, password: registration.password }
+    });
+    assert.equal(anotherSession.status, 200);
+    assert.notEqual(anotherSession.cookie, registered.cookie);
+    const changed = await send("/api/customer/password", {
+      method: "POST", cookie: registered.cookie, body: {
+        current_password: registration.password, new_password: "fixture-only-new-password"
+      }
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.data));
+    assert.equal((await send("/api/customer/me", { cookie: anotherSession.cookie })).status, 401);
+    assert.equal((await send("/api/customer/me", { cookie: registered.cookie })).status, 200);
     assert.equal((await register({ ...registration, username: "workspace-reuse" })).status, 400);
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_licenses WHERE order_id=$1", [newOrderId])).rows[0].count, 1);
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_commissions WHERE order_id=$1", [newOrderId])).rows[0].count, 1);
@@ -811,7 +824,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       page.on("response", response => {
         if (new URL(response.url()).pathname.startsWith("/api/") && response.status() >= 400) failedApi.push(response.url());
       });
-      await page.goto(origin + "/app/");
+      await page.goto(origin);
+      await page.locator("#publicPlanCards .subscription-card").last().waitFor();
+      assert.equal(await page.locator("#publicPlanCards .subscription-card").count(), 8);
+      assert.equal(await page.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
+      await page.getByRole("link", { name: "Войти в аккаунт", exact: true }).click();
       await page.locator("#publicPlanCards .subscription-card").last().waitFor();
       assert.equal(await page.locator("#publicPlanCards .subscription-card").count(), 8);
       await page.getByLabel("Сравнить тарифы").selectOption("duration_days");

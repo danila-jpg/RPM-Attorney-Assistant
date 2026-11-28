@@ -47,7 +47,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; }
 .document { max-width: 780px; padding-block: 2.3rem; }
 .document h1 { font-size: clamp(2rem, 5vw, 3.7rem); }
 .document h2 { margin-top: 2rem; font-size: 1.45rem; }
-.subscription-catalog { --panel2: #221830; --accent-text: #1a0e2c; --control-padding: .7rem; }
+.subscription-catalog { --panel2: #221830; --text-muted: #c8b9dc; --accent-text: #1a0e2c; --control-padding: .7rem; }
 @media (max-width: 720px) {
   .hero, .demo { grid-template-columns: 1fr; }
   .hero-shot { max-height: 20rem; }

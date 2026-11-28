@@ -169,7 +169,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     await recordAdminAuth(pool, req.userId, "Выход");
     res.json({ success: true });
   }));
-  app.post("/api/admin/self/password", requireSession, route(async (req, res) => {
+  app.post("/api/admin/self/password", requireSession, requestLimit(12, 15 * 60_000), route(async (req, res) => {
     const { current, password, confirmation } = req.body || {};
     if (typeof current !== "string" || Buffer.byteLength(current) > 72 || typeof password !== "string" ||
         password.length < 12 || Buffer.byteLength(password) > 72 || password !== confirmation) {
@@ -182,8 +182,10 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     }
     const updated = await pool.query(`WITH updated AS (
       UPDATE rpm_users SET password_hash=$2 WHERE id=$1 AND password_hash=$3 AND role='admin' AND status='active' RETURNING id
+    ), ended AS (
+      DELETE FROM rpm_sessions WHERE sid <> $4 AND sess->>'userId' IN (SELECT id::text FROM updated)
     ) INSERT INTO rpm_admin_activity (user_id, action, result) SELECT id, 'Смена пароля', 'Выполнена' FROM updated`,
-    [req.userId, await bcrypt.hash(password, 12), user.password_hash]);
+    [req.userId, await bcrypt.hash(password, 12), user.password_hash, req.sessionID]);
     if (!updated.rowCount) return res.status(409).json({ error: "Пароль уже был изменён. Повторите вход." });
     res.json({ success: true });
   }));
