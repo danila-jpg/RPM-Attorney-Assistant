@@ -8,6 +8,7 @@ const modules = {
   dashboard: () => import("./workspace-personal.js"),
   calendar: () => import("./workspace-personal.js"),
   clients: () => import("./workspace-clients.js"),
+  government: () => import("./government.js"),
   favorites: () => import("./workspace-personal.js")
 };
 let current;

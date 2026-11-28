@@ -38,8 +38,16 @@ test("resolves exact point, detects wrong chapter, ambiguity and missing point",
 
 test("imports every charter, oath and policy and resolves a CPD subpoint", () => {
   const charters = documents.filter(doc => ["charter", "oath", "policy"].includes(doc.type));
-  assert.equal(charters.length, 8);
-  assert.ok(charters.every(doc => doc.fullText && doc.organization && doc.source && doc.revision === null));
+  assert.equal(charters.length, 9);
+  assert.ok(charters.every(doc => doc.fullText && doc.organization && doc.source));
+  const municipality = charters.find(doc => doc.id === "charter-municipality");
+  assert.equal(municipality.revision, "2026-11-09");
+  assert.equal(municipality.structure.filter(entry => entry.kind === "chapter").length, 13);
+  assert.equal(municipality.structure.filter(entry => entry.kind === "article").length, 30);
+  assert.match(municipality.fullText, /Подпись: trpd/u);
+  const government = documents.filter(doc => doc.organization === "Мэрия");
+  assert.equal(government.length, 7);
+  assert.equal(new Set(government.map(doc => doc.source)).size, 7);
   assert.equal(cpd.structure.filter(entry => entry.kind === "chapter").length, 7);
   const result = resolveNorm(documents, "Устав CPD, глава I, пункт 1.5, подпункт 1.5.2");
   assert.equal(result.status, "confirmed");

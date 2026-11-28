@@ -191,6 +191,42 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   app.get("/admin", requireAdmin, requireSession, sendWorkspace);
   app.get(["/charters", "/training"], sendWorkspace);
 
+  const governmentLinks = "/api/workspace/government/links";
+  app.get(governmentLinks, route(async (req, res) => {
+    const { rows } = await pool.query("SELECT key,label,url FROM rpm_government_links ORDER BY label,key");
+    res.set("Cache-Control", "no-store").json(rows);
+  }));
+  function saveGovernmentLink(create) {
+    return route(async (req, res) => {
+      if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
+      const { label, url } = req.body || {};
+      if (typeof label !== "string" || !label.trim() || label.length > 120 || typeof url !== "string" || url.length > 800) {
+        return res.status(400).json({ error: "Укажите название и адрес ссылки." });
+      }
+      let address;
+      try { address = new URL(url); } catch { return res.status(400).json({ error: "Некорректный адрес." }); }
+      if (address.protocol !== "https:" || address.username || address.password) {
+        return res.status(400).json({ error: "Допускаются только ссылки HTTPS без учётных данных." });
+      }
+      const key = create ? randomUUID() : req.params.key;
+      if (["parole-blacklist","families"].includes(key) &&
+          (address.hostname !== "discord.com" || !/^\/channels\/\d+\/\d+\/?$/u.test(address.pathname))) {
+        return res.status(400).json({ error: "Укажите ссылку на канал Discord." });
+      }
+      if (["secretary","chair"].includes(key) &&
+          (address.hostname !== "docs.google.com" || !/^\/forms\/(?:d\/e\/|d\/)[\w-]+\/viewform\/?$/u.test(address.pathname))) {
+        return res.status(400).json({ error: "Укажите ссылку для прохождения Google Forms." });
+      }
+      const sql = create ? "INSERT INTO rpm_government_links(key,label,url) VALUES($1,$2,$3)" :
+        "UPDATE rpm_government_links SET label=$2,url=$3,updated_at=now() WHERE key=$1";
+      const result = await pool.query(sql, [key,label.trim(),address.href]);
+      if (!result.rowCount) return res.status(404).json({ error: "Ссылка не найдена." });
+      res.status(create ? 201 : 200).json({ key, label: label.trim(), url: address.href });
+    });
+  }
+  app.post(governmentLinks, saveGovernmentLink(true));
+  app.patch(governmentLinks + "/:key", saveGovernmentLink(false));
+
   app.get("/api/documents", route(async (req, res) => {
     res.json(getDocuments(await loadLaws()).map(metadata));
   }));
@@ -457,6 +493,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.set("Cache-Control", "no-store").json(rows.map(item => ({
       ...item,
       ...(item.id === crmAnnouncementId ? { title: crmAnnouncementTitle, body: crmAnnouncement.paragraphs.join("\n\n"), audience: "Покупатели с действующей лицензией" } :
+        item.id === governmentAnnouncementId ? { audience: "Покупатели с действующей лицензией" } :
         item.id === ankAnnouncementId ? { body: ankAnnouncement.paragraphs.join("\n\n"), audience: "Пользователи библиотеки" } :
         { audience: "Все пользователи" })
     })));
@@ -514,8 +551,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
         (SELECT count(*) FROM rpm_workspace_favorites WHERE user_id=$1 AND category IN ('law','charter'))::int AS norms`, [id]),
       pool.query("SELECT kind,created_at FROM rpm_workspace_exports WHERE user_id=$1 ORDER BY created_at DESC LIMIT 5", [id]),
       pool.query(`SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now()
-        AND (id<>$1 OR EXISTS (SELECT 1 FROM rpm_licenses WHERE user_id=$2 AND status='active' AND expires_at>now()))
-        AND archived_at IS NULL ORDER BY published_at DESC LIMIT 3`, [crmAnnouncementId,id])
+        AND (id<>ALL($1::uuid[]) OR EXISTS (SELECT 1 FROM rpm_licenses WHERE user_id=$2 AND status='active' AND expires_at>now()))
+        AND archived_at IS NULL ORDER BY published_at DESC LIMIT 3`, [buyerAnnouncementIds,id])
     ]);
     const recentDocuments = exports.map(({ kind, created_at }) => ({
       category: "document", title: exportTypes[kind][0], href: exportTypes[kind][1], created_at
@@ -526,18 +563,30 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   }));
   const ankAnnouncementId = "7c14d063-15c7-458a-b81c-4a6b3a32b538";
   const crmAnnouncementId = "4cb660fd-d4db-4c4c-b1ae-74420fa45609";
+  const governmentAnnouncementId = "54a88a13-2a7d-48be-a958-072efbff7bd6";
+  const buyerAnnouncementIds = [crmAnnouncementId, governmentAnnouncementId];
+  const governmentAnnouncementTitle = "RPM Attorney Assistant v0.9.1 · Мэрия и государственная служба";
+  const governmentAnnouncement = {
+    paragraphs: ["Открыт раздел «Мэрия и государственная служба». В нём доступны Устав Мэрии, дресс-код, конструктор удостоверения, RP-отыгровки, помощник по УДО, официальные ссылки на аттестации и калькулятор надбавок."],
+    actions: [{ label: "Открыть раздел Мэрии", href: "/?tab=government" }]
+  };
   const crmAnnouncementTitle = "RPM Attorney Assistant v0.9.0 · RPM Legal CRM 2.0";
   const crmAnnouncement = {
     paragraphs: ["В версии 0.9.0 появился расширенный кабинет адвокатской практики. Ведите карточки клиентов и дела, учитывайте игровые гонорары, храните документы, планируйте задачи и просматривайте аналитику практики."],
     actions: [{ label: "Открыть адвокатскую практику", href: "/?tab=clients&practice=overview" }]
   };
-  app.post("/api/workspace/announcements/legal-crm", route(async (req, res) => {
-    if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
-    if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") return res.status(403).json({ error: "Недопустимый запрос." });
-    const created = await pool.query(`INSERT INTO rpm_workspace_announcements(id,title)
-      VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id`, [crmAnnouncementId,crmAnnouncementTitle]);
-    res.status(created.rows.length ? 201 : 200).json({ published: true });
-  }));
+  function publishRelease(id, title, body = null) {
+    return route(async (req, res) => {
+      if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
+      if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") return res.status(403).json({ error: "Недопустимый запрос." });
+      const created = await pool.query(`INSERT INTO rpm_workspace_announcements(id,title,body)
+        VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id`, [id,title,body]);
+      res.status(created.rows.length ? 201 : 200).json({ published: true });
+    });
+  }
+  app.post("/api/workspace/announcements/legal-crm", publishRelease(crmAnnouncementId, crmAnnouncementTitle));
+  app.post("/api/workspace/announcements/government-091",
+    publishRelease(governmentAnnouncementId, governmentAnnouncementTitle, governmentAnnouncement.paragraphs.join("\n\n")));
   const ankAnnouncement = {
     paragraphs: [
       "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
@@ -587,9 +636,10 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     }
     for (const { id, title, body } of announcements) {
       if (id === ankAnnouncementId && !hasAnkNotice) continue;
-      if (id === crmAnnouncementId && !expires) continue;
+      if (buyerAnnouncementIds.includes(id) && !expires) continue;
       result.push({ id: "system:" + id, title: id === crmAnnouncementId ? crmAnnouncementTitle : title,
-        ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}) });
+        ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement :
+          id === governmentAnnouncementId ? governmentAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));
     return result.map(item => ({ ...item, read: seen.has(item.id) }));
