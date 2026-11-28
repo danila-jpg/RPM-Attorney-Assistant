@@ -1418,7 +1418,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.getByLabel("Дело", { exact: true }).selectOption(own.data[0].target);
       await page.getByRole("button", { name: "Сохранить", exact: true }).click();
       await page.getByRole("button", { name: "День", exact: true }).click();
-      await page.locator(".rpm-calendar-details:visible button").filter({ hasText: "Событие браузерной проверки" }).first().click();
+      const dayEvents = page.locator("#calendar .panel").filter({ has: page.getByRole("heading", { name: "События дня", exact: true }) });
+      await dayEvents.getByRole("button", { name: /Событие браузерной проверки/u }).click();
       await page.waitForFunction(id => document.querySelector('dialog[open] select[aria-label="Дело"]')?.value === id, own.data[0].target);
       page.once("dialog", confirmation => confirmation.accept());
       await page.getByRole("button", { name: "Удалить", exact: true }).click();

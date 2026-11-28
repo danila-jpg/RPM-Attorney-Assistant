@@ -122,7 +122,7 @@
   #rpmSidebar { width: min(280px,86vw); transform: translateX(-100%); }
   .rpm-drawer #rpmSidebar { transform: none; }
   .rpm-drawer { overflow: hidden; }
-  #sidebarBackdrop { position: fixed; display: block; inset: 0; z-index: 11; width: 100%; border: 0; background: rgb(0 0 0 / .55); }
+  #sidebarBackdrop:not([hidden]) { position: fixed; display: block; inset: 0; z-index: 11; width: 100%; border: 0; background: rgb(0 0 0 / .55); }
   #openSidebar { display: grid; }
 }
 @media(max-width:680px) {
