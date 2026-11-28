@@ -139,9 +139,9 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <h2>Мои дела</h2>
 <p class="empty">Дела и резервные копии доступны только из твоего аккаунта. Перед изменением или удалением дела сервер сохраняет резервную копию.</p>
 <form id="customerCaseForm" class="support-form">
-<input id="customerCaseTitle" type="text" maxlength="200" placeholder="Название дела" required>
-<textarea id="customerCaseDescription" maxlength="10000" placeholder="Описание ситуации..." required></textarea>
-<textarea id="customerCaseEvidence" maxlength="10000" placeholder="Доказательства и дополнительные сведения..."></textarea>
+<input id="customerCaseTitle" type="text" maxlength="200" aria-label="Название дела" placeholder="Название дела" required>
+<textarea id="customerCaseDescription" maxlength="10000" aria-label="Описание ситуации" placeholder="Описание ситуации..." required></textarea>
+<textarea id="customerCaseEvidence" maxlength="10000" aria-label="Доказательства и дополнительные сведения" placeholder="Доказательства и дополнительные сведения..."></textarea>
 <div class="case-actions">
 <button id="customerCaseSaveButton" type="submit">Сохранить дело</button>
 <button id="customerCaseNewButton" class="secondary" type="button">Новое дело</button>
@@ -165,8 +165,8 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <p>Discord администратора поддержки: <strong>Bombameneri</strong></p>
 
 <form id="supportCreateForm" class="support-form">
-<input id="supportSubject" type="text" maxlength="120" placeholder="Тема обращения" required>
-<textarea id="supportFirstMessage" maxlength="3000" placeholder="Опиши свой вопрос..." required></textarea>
+<input id="supportSubject" type="text" maxlength="120" aria-label="Тема обращения" placeholder="Тема обращения" required>
+<textarea id="supportFirstMessage" maxlength="3000" aria-label="Текст обращения" placeholder="Опиши свой вопрос..." required></textarea>
 <button id="supportCreateButton" type="submit">Создать обращение</button>
 </form>
 
@@ -183,7 +183,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <button id="supportDeleteButton" type="button" class="secondary" hidden>Удалить обращение</button>
 <div id="supportConversation" class="support-conversation"></div>
 <form id="supportReplyForm" class="support-form">
-<textarea id="supportReplyText" maxlength="3000" placeholder="Напиши ответ..." required></textarea>
+<textarea id="supportReplyText" maxlength="3000" aria-label="Ответ на обращение" placeholder="Напиши ответ..." required></textarea>
 <button id="supportReplyButton" type="submit">Отправить ответ</button>
 </form>
 </div>
