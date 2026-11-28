@@ -651,6 +651,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.ok(registered.cookie);
     for (const name of ["rpm.sid", "rpm.device"]) {
       const cookie = registered.setCookies.find(value => value.startsWith(name + "="));
+      assert.ok(cookie.split("; ").includes("Path=/"), name + " Path");
+      assert.ok(!cookie.split("; ").some(value => /^Domain=/i.test(value)), name + " host-only");
       for (const attribute of ["Secure", "HttpOnly", "SameSite=Lax"]) {
         assert.ok(cookie.split("; ").includes(attribute), name + " " + attribute);
       }
@@ -660,14 +662,24 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     });
     assert.equal(anotherSession.status, 200);
     assert.notEqual(anotherSession.cookie, registered.cookie);
+    const activeDevicesBeforeDuplicateCookie = (await query("SELECT count(*)::int AS count FROM rpm_devices WHERE user_id=(SELECT id FROM rpm_users WHERE username=$1) AND revoked_at IS NULL", [registration.username])).rows[0].count;
+    const registeredDeviceToken = registered.cookie.match(/(?:^|; )rpm\.device=([a-f0-9]{64})/)?.[1];
+    assert.ok(registeredDeviceToken);
+    const duplicateCookieSession = await send("/api/customer/login", {
+      method: "POST", body: { username: registration.username, password: registration.password },
+      cookie: `rpm.device=${"a".repeat(64)}; ${registered.cookie}`
+    });
+    assert.equal(duplicateCookieSession.status, 200, JSON.stringify(duplicateCookieSession.data));
+    assert.equal((await query("SELECT count(*)::int AS count FROM rpm_devices WHERE user_id=(SELECT id FROM rpm_users WHERE username=$1) AND revoked_at IS NULL", [registration.username])).rows[0].count, activeDevicesBeforeDuplicateCookie);
+    assert.equal((await send("/api/customer/me", { cookie: `rpm.device=${"a".repeat(64)}; ${duplicateCookieSession.cookie}` })).status, 200);
     const changed = await send("/api/customer/password", {
-      method: "POST", cookie: registered.cookie, body: {
+      method: "POST", cookie: duplicateCookieSession.cookie, body: {
         current_password: registration.password, new_password: "fixture-only-new-password"
       }
     });
     assert.equal(changed.status, 200, JSON.stringify(changed.data));
     assert.equal((await send("/api/customer/me", { cookie: anotherSession.cookie })).status, 401);
-    assert.equal((await send("/api/customer/me", { cookie: registered.cookie })).status, 200);
+    assert.equal((await send("/api/customer/me", { cookie: duplicateCookieSession.cookie })).status, 200);
     assert.equal((await register({ ...registration, username: "workspace-reuse" })).status, 400);
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_licenses WHERE order_id=$1", [newOrderId])).rows[0].count, 1);
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_commissions WHERE order_id=$1", [newOrderId])).rows[0].count, 1);
@@ -1307,6 +1319,34 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.locator("#workspaceNotifications").click();
       await page.waitForURL("**/admin-login");
     } finally { await browser.close(); }
+  });
+
+  await t.test("persistent limits share one quota between separate instances", async () => {
+    const { requestLimit } = await import("../request-limits.js");
+    const makeLimiter = () => requestLimit({ query }, "integration:shared-window", 3, 60_000);
+    const first = makeLimiter();
+    const second = makeLimiter();
+    const attempt = async (middleware, ip = "192.0.2.210") => {
+      let status = 200, retryAfter;
+      const res = {
+        set(name, value) { assert.equal(name, "Retry-After"); retryAfter = Number(value); return this; },
+        status(code) { status = code; return this; },
+        json() {}
+      };
+      await middleware({ ip }, res, () => {});
+      return { status, retryAfter };
+    };
+    const outcomes = await Promise.all([first, second, first, second, first, second].map(limiter => attempt(limiter)));
+    assert.equal(outcomes.filter(result => result.status === 200).length, 3);
+    assert.equal(outcomes.filter(result => result.status === 429 && result.retryAfter > 0).length, 3);
+    assert.equal((await attempt(makeLimiter())).status, 429);
+    assert.equal((await attempt(second, "192.0.2.211")).status, 200);
+    const bucket = "integration:shared-window";
+    const records = await query("SELECT principal FROM rpm_request_limits WHERE bucket=$1", [bucket]);
+    assert.equal(records.rows.length, 2);
+    assert.ok(records.rows.every(row => /^[a-f0-9]{64}$/.test(row.principal)));
+    await query("UPDATE rpm_request_limits SET expires_at = now() - interval '1 second' WHERE bucket=$1", [bucket]);
+    assert.equal((await attempt(makeLimiter())).status, 200);
   });
 
   await t.test("sign-in limits by IP and normalized username", async () => {

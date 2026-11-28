@@ -169,7 +169,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     await recordAdminAuth(pool, req.userId, "Выход");
     res.json({ success: true });
   }));
-  app.post("/api/admin/self/password", requireSession, requestLimit(12, 15 * 60_000, { refundOnSuccess: true }), route(async (req, res) => {
+  app.post("/api/admin/self/password", requireSession, requestLimit(pool, "admin:password", 12, 15 * 60_000, { refundOnSuccess: true }), route(async (req, res) => {
     const { current, password, confirmation } = req.body || {};
     if (typeof current !== "string" || Buffer.byteLength(current) > 72 || typeof password !== "string" ||
         password.length < 12 || Buffer.byteLength(password) > 72 || password !== confirmation) {
@@ -512,7 +512,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.json({ id, mode, questions: publicQuestions(questions, mode) });
   }
 
-  app.post("/api/training/attempts", requestLimit(15, 60000), route(async (req, res) => {
+  app.post("/api/training/attempts", requestLimit(pool, "training:attempt", 15, 60_000), route(async (req, res) => {
     const { mode, size, documentIds } = req.body || {};
     if (!["cards", "quiz", "practice", "exam"].includes(mode) || ![5, 10, 20].includes(size) ||
         !Array.isArray(documentIds) || !documentIds.length || documentIds.length > 50 ||

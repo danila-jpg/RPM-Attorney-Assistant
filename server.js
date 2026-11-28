@@ -21,6 +21,7 @@ import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement 
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
 import { registerPublicSite, browserSecurity, sendProtectedPage } from "./public-site.js";
 import { requestLimit } from "./request-limits.js";
+import { deviceTokensFromRequest } from "./device-cookies.js";
 
 dotenv.config();
 
@@ -222,26 +223,15 @@ async function getOrCreateBasicAuthUserId(username, password) {
   }
 }
 
-const limitBasicFailures = requestLimit(20, 15 * 60_000);
+const limitBasicFailures = requestLimit(pool, "basic:failures", 20, 15 * 60_000);
 
 async function requireAuth(req, res, next) {
   // Администраторская сессия: роль и устройство перепроверяются в БД.
   if (req.session?.userId && req.session?.deviceId) {
-    const cookieHeader = req.headers.cookie || "";
-    const deviceCookie = cookieHeader
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith("rpm.device="));
-
-    const token = deviceCookie
-      ? deviceCookie.slice("rpm.device=".length)
-      : "";
-
-    if (/^[a-f0-9]{64}$/.test(token)) {
+    const tokens = deviceTokensFromRequest(req);
+    if (tokens.length) {
       try {
-        const tokenHash = createHash("sha256")
-          .update(token)
-          .digest("hex");
+        const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
 
         const adminResult = await pool.query(
           `UPDATE rpm_devices d
@@ -249,13 +239,13 @@ async function requireAuth(req, res, next) {
            FROM rpm_users u
            WHERE d.id = $1
              AND d.user_id = $2
-             AND d.device_token_hash = $3
+             AND d.device_token_hash = ANY($3::text[])
              AND d.revoked_at IS NULL
              AND u.id = d.user_id
              AND u.status = 'active'
              AND u.role = 'admin'
            RETURNING u.id, u.username`,
-          [req.session.deviceId, req.session.userId, tokenHash]
+          [req.session.deviceId, req.session.userId, tokenHashes]
         );
 
         if (adminResult.rowCount) {
@@ -283,19 +273,16 @@ async function requireAuth(req, res, next) {
   // Покупатель может открыть панель помощника только с активной лицензией
   // и подтверждённым устройством. Администраторская авторизация выше имеет приоритет.
   if (req.session?.userId && req.session?.deviceId) {
-    const cookieHeader = req.headers.cookie || "";
-    const deviceCookie = cookieHeader.split(";").map((part) => part.trim())
-      .find((part) => part.startsWith("rpm.device="));
-    const token = deviceCookie ? deviceCookie.slice("rpm.device=".length) : "";
-    if (/^[a-f0-9]{64}$/.test(token)) {
+    const tokens = deviceTokensFromRequest(req);
+    if (tokens.length) {
       try {
-        const tokenHash = createHash("sha256").update(token).digest("hex");
+        const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
         const customerResult = await pool.query(
           `SELECT u.id, u.username
            FROM rpm_devices d
            JOIN rpm_users u ON u.id = d.user_id
            WHERE d.id = $1 AND d.user_id = $2
-             AND d.device_token_hash = $3 AND d.revoked_at IS NULL
+             AND d.device_token_hash = ANY($3::text[]) AND d.revoked_at IS NULL
              AND u.status = 'active' AND u.role = 'customer'
              AND EXISTS (
                SELECT 1 FROM rpm_licenses l
@@ -303,7 +290,7 @@ async function requireAuth(req, res, next) {
                  AND l.starts_at <= NOW() AND l.expires_at > NOW()
              )
            LIMIT 1`,
-          [req.session.deviceId, req.session.userId, tokenHash]
+          [req.session.deviceId, req.session.userId, tokenHashes]
         );
         if (customerResult.rowCount) {
           req.userId = customerResult.rows[0].id;
@@ -2970,7 +2957,7 @@ function addAuditToAnalysis(result, allArticles, documents) {
 // ГЛАВНЫЙ ИИ-ОБРАБОТЧИК
 // =====================================================
 
-app.post("/api/attorney-assist", requestLimit(20, 60000), async (req, res) => {
+app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_000), async (req, res) => {
   try {
     if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
       return res.status(403).json({ error: "Недопустимый запрос." });

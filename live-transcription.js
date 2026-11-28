@@ -40,9 +40,9 @@ export async function transcribeLive({ wav, language, apiKey, signal }) {
   return { transcript: transcript === "NO_SPEECH" ? "" : transcript, usage: usageMetadata };
 }
 
-export function registerLiveTranscription(app, authenticated, apiKey = process.env.GEMINI_API_KEY) {
+export function registerLiveTranscription(app, authenticated, pool, apiKey = process.env.GEMINI_API_KEY) {
   const pending = new Set();
-  const projectLimit = requestLimit(1000, 86_400_000);
+  const projectLimit = requestLimit(pool, "transcription:project", 1000, 86_400_000, { identify: () => "global" });
   app.post("/api/live/transcribe", authenticated, (req, res, next) => {
     if (req.get("Sec-Fetch-Site") === "cross-site" ||
         (req.get("Origin") && req.get("Origin") !== `${req.protocol}://${req.get("Host")}`)) {
@@ -54,7 +54,7 @@ export function registerLiveTranscription(app, authenticated, apiKey = process.e
     }
     if (!apiKey) return res.status(503).json({ error: "Серверное распознавание временно недоступно." });
     next();
-  }, requestLimit(6, 60_000), requestLimit(60, 86_400_000), (req, res, next) => {
+  }, requestLimit(pool, "transcription:minute", 6, 60_000), requestLimit(pool, "transcription:day", 60, 86_400_000), (req, res, next) => {
     parseAudio(req, res, error => {
       if (!error) return next();
       const status = [413, 415].includes(error.status) ? error.status : 400;
@@ -65,7 +65,7 @@ export function registerLiveTranscription(app, authenticated, apiKey = process.e
     if (pending.has(req.userId) || pending.size >= 4) {
       return res.status(429).json({ error: "Распознавание уже выполняется или сервер занят. Повторите позже." });
     }
-    projectLimit({ userId: "live-transcription" }, res, next);
+    void projectLimit(req, res, next);
   }, async (req, res) => {
     pending.add(req.userId);
     const started = performance.now();

@@ -71,7 +71,7 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
     if (req.userId && (req.adminSessionVerified || req.isCustomer)) return next();
     res.status(401).json({ error: "Войдите в рабочее пространство с активным доступом." });
   };
-  registerLiveTranscription(app, authenticated);
+  registerLiveTranscription(app, authenticated, pool);
   const json = (req, res, next) => {
     if (req.is("application/json") && req.get("Sec-Fetch-Site") !== "cross-site") return next();
     res.status(403).json({ error: "Недопустимый запрос." });
@@ -83,7 +83,7 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
        duration_ms = rpm_live_metrics.duration_ms + EXCLUDED.duration_ms`, [event, detail, elapsed]
   ).catch(error => console.error("Live metric:", error.code || error.name));
 
-  app.post("/api/live/event", authenticated, json, requestLimit(30, 60_000), async (req, res) => {
+  app.post("/api/live/event", authenticated, json, requestLimit(pool, "live:event", 30, 60_000), async (req, res) => {
     const { event, code } = req.body || {};
     if (event === "opened") await metric(event);
     else if (event === "speech_error" && ["permission", "microphone", "no-speech", "aborted", "network", "unsupported", "other"].includes(code)) {
@@ -108,7 +108,7 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
     res.json({ phrases: rows });
   });
 
-  app.post("/api/live/phrases", authenticated, json, requestLimit(20, 60_000), async (req, res) => {
+  app.post("/api/live/phrases", authenticated, json, requestLimit(pool, "live:phrases", 20, 60_000), async (req, res) => {
     const { slot, text } = req.body || {};
     if (!Number.isInteger(slot) || slot < 0 || slot > 6 || typeof text !== "string" || !text.trim() || text.length > 500) {
       return res.status(400).json({ error: "Проверьте текст фразы." });
@@ -120,7 +120,7 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
     res.sendStatus(204);
   });
 
-  app.post("/api/live/analyze", authenticated, json, requestLimit(12, 60_000), async (req, res) => {
+  app.post("/api/live/analyze", authenticated, json, requestLimit(pool, "live:analyze", 12, 60_000), async (req, res) => {
     const input = liveInput(req.body);
     if (!input) return res.status(400).json({ error: "Проверьте режим, типы и длину записей ситуации." });
     if (pending.has(req.userId)) return res.status(409).json({ error: "Анализ уже выполняется." });

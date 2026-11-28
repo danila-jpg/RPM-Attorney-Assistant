@@ -2,6 +2,7 @@ import { isTheme } from "./public/theme-catalog.js";
 import { appearanceRevision, saveAppearance } from "./appearance.js";
 import { normalizePlanCode } from "./subscription-plans.js";
 import { requestLimit } from "./request-limits.js";
+import { deviceTokensFromRequest } from "./device-cookies.js";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -26,25 +27,9 @@ export default function registerCustomerAuth(app, pool) {
 
 
   const registerDevice = async (userId, req, res) => {
-    let token = null;
-
-    const cookieHeader = req.headers.cookie || "";
-    const deviceCookie = cookieHeader
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith("rpm.device="));
-
-    if (deviceCookie) {
-      const candidate = deviceCookie.slice("rpm.device=".length);
-      if (/^[a-f0-9]{64}$/.test(candidate)) {
-        token = candidate;
-      }
-    }
-
-    if (!token) {
-      token = randomBytes(32).toString("hex");
-    }
-
+    const tokens = deviceTokensFromRequest(req);
+    const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
+    let token = randomBytes(32).toString("hex");
     let tokenHash = createHash("sha256").update(token).digest("hex");
     const db = await pool.connect();
 
@@ -56,19 +41,21 @@ export default function registerCustomerAuth(app, pool) {
       );
 
       const existing = await db.query(
-        `SELECT id, user_id, revoked_at
+        `SELECT id, user_id, revoked_at, device_token_hash
          FROM rpm_devices
-         WHERE device_token_hash = $1
+         WHERE device_token_hash = ANY($1::text[])
          FOR UPDATE`,
-        [tokenHash]
+        [tokenHashes]
       );
 
-      if (
-        existing.rowCount &&
-        String(existing.rows[0].user_id) === String(userId) &&
-        !existing.rows[0].revoked_at
-      ) {
-        const deviceId = existing.rows[0].id;
+      const recognized = existing.rows.find(device =>
+        String(device.user_id) === String(userId) && !device.revoked_at
+      );
+      if (recognized) {
+        const deviceId = recognized.id;
+        const matchingHash = recognized.device_token_hash;
+        token = tokens[tokenHashes.indexOf(matchingHash)];
+        tokenHash = matchingHash;
 
         await db.query(
           "UPDATE rpm_devices SET last_seen_at = NOW() WHERE id = $1",
@@ -86,11 +73,6 @@ export default function registerCustomerAuth(app, pool) {
         });
 
         return { ok: true, deviceId };
-      }
-
-      if (existing.rowCount) {
-        token = randomBytes(32).toString("hex");
-        tokenHash = createHash("sha256").update(token).digest("hex");
       }
 
       const countResult = await db.query(
@@ -159,7 +141,7 @@ export default function registerCustomerAuth(app, pool) {
     });
   };
 
-  app.post("/api/customer/register", requestLimit(12, 60_000), async (req, res) => {
+  app.post("/api/customer/register", requestLimit(pool, "customer:register", 12, 60_000), async (req, res) => {
     if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
       return res.status(403).json({ error: "Недопустимый запрос." });
     }
@@ -283,7 +265,7 @@ export default function registerCustomerAuth(app, pool) {
 
       if (!device.ok) {
         return res.status(403).json({
-          error: "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e."
+          error: "Достигнут лимит двух устройств. Отзовите старое устройство в настройках аккаунта или обратитесь в поддержку."
         });
       }
 
@@ -306,8 +288,8 @@ export default function registerCustomerAuth(app, pool) {
     }
   });
 
-  const limitLogin = requestLimit(20, 15 * 60_000, { refundOnSuccess: true });
-  const limitAccount = requestLimit(15, 15 * 60_000, {
+  const limitLogin = requestLimit(pool, "login:ip", 20, 15 * 60_000, { refundOnSuccess: true });
+  const limitAccount = requestLimit(pool, "login:account", 15, 15 * 60_000, {
     identify: req => typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : "",
     refundOnSuccess: true
   });
@@ -342,7 +324,7 @@ export default function registerCustomerAuth(app, pool) {
 
     const device = await registerDevice(user.id, req, res);
     if (!device.ok) {
-      return res.status(403).json({ success: false, error: "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0437\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0443\u0441\u0442\u0440\u043e\u0439\u0441\u0442\u0432\u043e." });
+      return res.status(403).json({ success: false, error: "Достигнут лимит двух устройств. Откройте аккаунт с доверенного устройства и отзовите старое либо обратитесь в поддержку." });
     }
     return saveSession(req, res, user, device.deviceId);
   } catch (error) {
@@ -422,7 +404,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       if (!(await checkCustomerDevice(req, res))) return;
       const result = await pool.query(
         `SELECT id, device_name, created_at, last_seen_at,
-                (device_token_hash = $2) AS current_device
+                (device_token_hash = ANY($2::text[])) AS current_device
          FROM rpm_devices
          WHERE user_id = $1
            AND revoked_at IS NULL
@@ -430,19 +412,8 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
         [
           req.session.userId,
           (() => {
-            const cookieHeader = req.headers.cookie || "";
-            const deviceCookie = cookieHeader
-              .split(";")
-              .map((part) => part.trim())
-              .find((part) => part.startsWith("rpm.device="));
-
-            const token = deviceCookie
-              ? deviceCookie.slice("rpm.device=".length)
-              : "";
-
-            return /^[a-f0-9]{64}$/.test(token)
-              ? createHash("sha256").update(token).digest("hex")
-              : "";
+            return deviceTokensFromRequest(req)
+              .map(token => createHash("sha256").update(token).digest("hex"));
           })()
         ]
       );
@@ -645,17 +616,8 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       return false;
     }
 
-    const cookieHeader = req.headers.cookie || "";
-    const deviceCookie = cookieHeader
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith("rpm.device="));
-
-    const token = deviceCookie
-      ? deviceCookie.slice("rpm.device=".length)
-      : "";
-
-    if (!/^[a-f0-9]{64}$/.test(token)) {
+    const tokens = deviceTokensFromRequest(req);
+    if (!tokens.length) {
       req.session.destroy(() => {});
       res.clearCookie("rpm.sid", {
         httpOnly: true,
@@ -672,7 +634,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       return false;
     }
 
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
 
     const result = await pool.query(
       `UPDATE rpm_devices d
@@ -680,7 +642,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
        FROM rpm_users u
        WHERE d.id = $1
          AND d.user_id = $2
-         AND d.device_token_hash = $3
+         AND d.device_token_hash = ANY($3::text[])
          AND d.revoked_at IS NULL
          AND u.id = d.user_id
          AND u.status = 'active'
@@ -693,7 +655,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
            AND l.expires_at > NOW()
        )
        RETURNING d.id`,
-      [deviceId, userId, tokenHash]
+      [deviceId, userId, tokenHashes]
     );
 
     if (!result.rowCount) {
@@ -785,7 +747,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
     }
   });
 
-  app.post("/api/customer/password", requestLimit(12, 15 * 60_000, { identify: req => String(req.session?.userId ?? req.ip), refundOnSuccess: true }), requireJson, async (req, res) => {
+  app.post("/api/customer/password", requestLimit(pool, "customer:password", 12, 15 * 60_000, { identify: req => String(req.session?.userId ?? req.ip), refundOnSuccess: true }), requireJson, async (req, res) => {
     try {
       if (!(await checkCustomerDevice(req, res))) return;
       const currentPassword = String(req.body?.current_password || "");
