@@ -1478,7 +1478,13 @@ function getSearchCorpus(documents) {
   ];
 }
 
-registerWorkspace(app, { pool, requireAdmin, loadLaws, getDocuments, sendWorkspace });
+registerWorkspace(app, {
+  pool, requireAdmin, loadLaws, getDocuments, sendWorkspace,
+  generateLecture: client && (async (messages, maxTokens) => {
+    const completion = await client.chat.completions.create({ model: MODEL, messages, max_tokens: maxTokens });
+    return completion.choices?.[0]?.message?.content;
+  })
+});
 registerHelp(app, { pool, requireOwner });
 registerLiveAssistant(app, {
   pool, client, model: MODEL, requireOwner,

@@ -1,4 +1,4 @@
-import { byId, element, request } from "./workspace-common.js";
+import { byId, element, printDocument, request } from "./workspace-common.js";
 import { showPracticePanel } from "./practice-cases.js";
 
 const endpoint = "/api/workspace/practice/documents";
@@ -41,21 +41,6 @@ function edit(item = {}) {
   fields.title.focus();
 }
 
-function print(item) {
-  const output = window.open("", "_blank");
-  if (!output) return;
-  output.opener = null;
-  output.document.title = item.title;
-  const heading = output.document.createElement("h1");
-  heading.textContent = item.title;
-  const body = output.document.createElement("pre");
-  body.style.whiteSpace = "pre-wrap";
-  body.textContent = item.body;
-  output.document.body.append(heading, body);
-  output.focus();
-  output.print();
-}
-
 export async function showDocuments(clientId = "", caseId = "") {
   const token = ++revision;
   clientFilter = clientId;
@@ -85,7 +70,7 @@ export async function showDocuments(clientId = "", caseId = "") {
       const open = element("button", "Открыть документ", { type: "button", class: "secondary" });
       const pdf = element("button", "Печать / PDF", { type: "button", class: "secondary" });
       open.addEventListener("click", () => edit(item));
-      pdf.addEventListener("click", () => print(item));
+      pdf.addEventListener("click", () => printDocument(item));
       card.append(element("h3", item.title), element("p", templates[item.kind][0]), open, pdf);
       if (item.discord_url) card.append(element("a", "Материалы в Discord", { href: item.discord_url, target: "_blank", rel: "noopener noreferrer" }));
       return card;

@@ -1,0 +1,24 @@
+.lecture-prompter {
+  width: min(68rem, 95vw);
+  max-height: 92dvh;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--rpm-card-radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.lecture-prompter[open] { display: grid; gap: .65rem; grid-template-rows: auto auto auto auto minmax(0,1fr); }
+.lecture-prompter:fullscreen { width: 100%; max-width: none; max-height: none; border: 0; }
+.lecture-prompter::backdrop { background: rgb(0 0 0 / 65%); }
+.lecture-prompter h2 { margin: 0; }
+.lecture-prompter progress { width: 100%; accent-color: var(--accent); }
+.lecture-transcript {
+  min-height: 6rem;
+  height: min(60dvh, 48rem);
+  padding: 1rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.lecture-prompter:fullscreen .lecture-transcript { height: auto; }

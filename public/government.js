@@ -16,6 +16,7 @@ const sections = [
   ["parole", "Помощник по УДО", "✓", "Тарифы, комиссия, ограничения и чек-лист оформления."],
   ["attestation", "Аттестации", "☷", "Официальные формы секретаря и председателя."],
   ["salary", "Заработные платы", "↗", "Таблица выплат и калькулятор игровых надбавок."],
+  ["lecture", "Конструктор лекций", "▤", "Учебные черновики, самостоятельная подготовка и телесуфлёр."],
   ["families", "Регистрация семей", "◇", "Официальный список семей в Discord."],
   ["links", "Полезные ссылки", "↗", "Каналы Discord и формы официальных аттестаций."],
   ["materials", "Внутренние материалы", "□", "Все семь источников, включая регламент лекций."]
@@ -309,7 +310,7 @@ async function families() {
 const render = {
   home, charter: () => sourcePanel(documents.charter), dress: dressCode,
   identity: () => roleplay(true), roleplay: () => roleplay(false), parole, attestation: attestations, salary, materials,
-  links: usefulLinks, families
+  links: usefulLinks, families, lecture: async () => (await import("./lecture-studio.js")).lectureStudio()
 };
 export async function openView(url) {
   const version = ++activeVersion;

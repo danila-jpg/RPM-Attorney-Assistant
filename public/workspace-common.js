@@ -1,5 +1,20 @@
 export const byId = id => document.getElementById(id);
 
+export function printDocument(item) {
+  const output = window.open("", "_blank");
+  if (!output) return;
+  output.opener = null;
+  output.document.title = item.title;
+  const heading = output.document.createElement("h1");
+  heading.textContent = item.title;
+  const body = output.document.createElement("pre");
+  body.style.whiteSpace = "pre-wrap";
+  body.textContent = item.body;
+  output.document.body.append(heading, body);
+  output.focus();
+  output.print();
+}
+
 export function element(tag, text, attrs = {}) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;

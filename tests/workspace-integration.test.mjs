@@ -458,6 +458,25 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     method: "PATCH", cookie: owner.cookie, body: { label: "Updated fixture", url: newLink.body.url }
   });
   assert.equal(updatedLink.data.label, "Updated fixture");
+  const lectures = "/api/workspace/lectures";
+  assert.equal((await send(lectures)).status, 401);
+  const lesson = { title: "Fixture lecture", topic: "Мэрия", body: "Личный черновик", aiDraft: false };
+  const createdLecture = await send(lectures, { method: "POST", cookie, body: lesson });
+  assert.equal(createdLecture.status, 201);
+  const lecturePath = lectures + "/" + createdLecture.data.id;
+  assert.equal((await send(lecturePath, { cookie: other.cookie })).status, 404);
+  assert.ok(!(await send(lectures, { cookie: other.cookie })).data.some(item => item.id === createdLecture.data.id));
+  const reviseLecture = { method: "PUT", cookie, body: { ...lesson, revision: 1, aiDraft: true, body: "## Новый раздел" } };
+  assert.equal((await send(lecturePath, reviseLecture)).data.revision, 2);
+  assert.equal((await send(lecturePath, reviseLecture)).status, 409);
+  const lectureDetail = (await send(lecturePath, { cookie })).data;
+  assert.equal(lectureDetail.ai_draft, true);
+  assert.deepEqual(lectureDetail.versions.map(item => item.revision), [2,1]);
+  const generation = await send(lectures + "/generate", { method: "POST", cookie,
+    body: { mode: "draft", topic: "Мэрия", duration: 5, sourceIds: ["charter-municipality"] } });
+  assert.equal(generation.status, 200);
+  assert.equal(generation.data.aiDraft, true);
+  assert.match(modelContext, /Устав Мэрии/u);
   for (const doc of imported) {
     const result = await send("/api/documents/" + doc.id, { cookie });
     assert.equal(result.status, 200);
@@ -1201,6 +1220,20 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
         await buyerPage.screenshot({ path: ".workspace-test/government-attestations.png", fullPage: true });
       }
+      await governmentNav.getByRole("link", { name: "Конструктор лекций" }).click();
+      await buyerPage.getByLabel("Название", { exact: true }).fill("Лекция браузерной проверки");
+      await buyerPage.getByLabel("Тема", { exact: true }).fill("Государственная служба");
+      await buyerPage.getByLabel("Режим подготовки").selectOption("official");
+      assert.equal(await buyerPage.getByRole("button", { name: "Создать черновик ИИ" }).isVisible(), false);
+      await buyerPage.getByLabel("Текст лекции").fill("## Введение\nТестовый материал\n## Заключение\nВывод");
+      await buyerPage.getByText("Сохранено.", { exact: true }).waitFor();
+      await buyerPage.getByRole("button", { name: "Телесуфлёр" }).click();
+      const prompter = buyerPage.getByRole("dialog", { name: "Телесуфлёр" });
+      await prompter.getByRole("button", { name: "Продолжить" }).click();
+      await prompter.getByRole("button", { name: "Пауза" }).waitFor();
+      await prompter.getByRole("button", { name: "Закрыть" }).click();
+      await prompter.waitFor({ state: "hidden" });
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await buyerPage.screenshot({ path: ".workspace-test/lecture-studio.png", fullPage: true });
       await buyerContext.close();
       const context = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();

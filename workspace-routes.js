@@ -5,6 +5,7 @@ import { registerPracticeCases } from "./practice-cases.js";
 import { registerPracticeFinance } from "./practice-finance.js";
 import { registerPracticeTasks } from "./practice-tasks.js";
 import { registerPracticeDocuments } from "./practice-documents.js";
+import registerLectures from "./lecture-routes.js";
 import { requestLimit } from "./request-limits.js";
 import bcrypt from "bcryptjs";
 import { citation, documentDisplayText, documentEntries, resolveNorm, searchableEntries } from "./documents.js";
@@ -49,7 +50,7 @@ function route(handler) {
   };
 }
 
-export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, getDocuments, sendWorkspace }) {
+export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, getDocuments, sendWorkspace, generateLecture }) {
   const requireSession = (req, res, next) => {
     if (req.adminSessionVerified) return next();
     return res.status(401).json({ error: "Войдите через /admin-login для управления сессиями и паролем." });
@@ -61,6 +62,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
   };
   app.use(["/api/documents", "/api/training", "/api/workspace"], requireWorkspaceSession);
+  registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateLecture });
   const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
   const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);
   app.use("/api/workspace/practice", (req, res, next) =>
@@ -493,7 +495,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.set("Cache-Control", "no-store").json(rows.map(item => ({
       ...item,
       ...(item.id === crmAnnouncementId ? { title: crmAnnouncementTitle, body: crmAnnouncement.paragraphs.join("\n\n"), audience: "Покупатели с действующей лицензией" } :
-        item.id === governmentAnnouncementId ? { audience: "Покупатели с действующей лицензией" } :
+        buyerAnnouncementIds.includes(item.id) ? { audience: "Покупатели с действующей лицензией" } :
         item.id === ankAnnouncementId ? { body: ankAnnouncement.paragraphs.join("\n\n"), audience: "Пользователи библиотеки" } :
         { audience: "Все пользователи" })
     })));
@@ -564,7 +566,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   const ankAnnouncementId = "7c14d063-15c7-458a-b81c-4a6b3a32b538";
   const crmAnnouncementId = "4cb660fd-d4db-4c4c-b1ae-74420fa45609";
   const governmentAnnouncementId = "54a88a13-2a7d-48be-a958-072efbff7bd6";
-  const buyerAnnouncementIds = [crmAnnouncementId, governmentAnnouncementId];
+  const lectureAnnouncementId = "f47121e8-5e1f-49a7-b2cd-86c3ae128f43";
+  const buyerAnnouncementIds = [crmAnnouncementId, governmentAnnouncementId, lectureAnnouncementId];
   const governmentAnnouncementTitle = "RPM Attorney Assistant v0.9.1 · Мэрия и государственная служба";
   const governmentAnnouncement = {
     paragraphs: ["Открыт раздел «Мэрия и государственная служба». В нём доступны Устав Мэрии, дресс-код, конструктор удостоверения, RP-отыгровки, помощник по УДО, официальные ссылки на аттестации и калькулятор надбавок."],
@@ -587,6 +590,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   app.post("/api/workspace/announcements/legal-crm", publishRelease(crmAnnouncementId, crmAnnouncementTitle));
   app.post("/api/workspace/announcements/government-091",
     publishRelease(governmentAnnouncementId, governmentAnnouncementTitle, governmentAnnouncement.paragraphs.join("\n\n")));
+  app.post("/api/workspace/announcements/government-092", publishRelease(lectureAnnouncementId,
+    "RPM Attorney Assistant v0.9.2 · RPM AI Lecture Studio",
+    "Открыт конструктор лекций с учебными черновиками Gemini, самостоятельной подготовкой, библиотекой версий и телесуфлёром."));
   const ankAnnouncement = {
     paragraphs: [
       "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
