@@ -1170,8 +1170,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await governmentNav.getByRole("link", { name: "Помощник по УДО" }).click();
       const stars = buyerPage.getByLabel("Количество звёзд");
       for (const [index, price] of ["7 000","14 000","21 000","84 000","105 000"].entries()) {
-        await stars.selectOption(String(index));
-        assert.match((await buyerPage.locator("#governmentContent .government-stat").textContent()).replace(/\s/gu," "), new RegExp(price + " RP"));
+        await stars.selectOption({ value: String(index) });
+        assert.equal(await stars.inputValue(), String(index));
+        await buyerPage.locator("#governmentContent .government-stat").filter({ hasText: new RegExp(price.replace(" ", "\\s") + "\\sRP") }).waitFor({ timeout: 5000 });
       }
       const nick = buyerPage.getByLabel("RP-никнейм");
       const check = buyerPage.getByLabel("Чёрный список УДО", { exact: true });

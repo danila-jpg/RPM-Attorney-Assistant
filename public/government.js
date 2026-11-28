@@ -22,6 +22,7 @@ const sections = [
 ];
 const loaded = new Map();
 let activeVersion = 0;
+let activeSection;
 
 const node = element;
 const link = (label, href, attrs = {}) => node("a", label, { href, ...attrs });
@@ -313,6 +314,8 @@ export async function openView(url) {
   const version = ++activeVersion;
   const name = url.searchParams.get("section");
   const section = Object.hasOwn(render, name) ? name : "home";
+  if (section === activeSection) return;
+  activeSection = section;
   navigation.replaceChildren(...sections.map(([id, title]) => link(title, sectionUrl(id),
     id === section ? { "aria-current": "page" } : {})));
   content.replaceChildren(node("p", "Загрузка раздела…", { role: "status" }));
@@ -320,6 +323,9 @@ export async function openView(url) {
     const view = await render[section]();
     if (version === activeVersion) content.replaceChildren(view);
   } catch (error) {
-    if (version === activeVersion) content.replaceChildren(node("p", error.message, { role: "status" }));
+    if (version === activeVersion) {
+      activeSection = undefined;
+      content.replaceChildren(node("p", error.message, { role: "status" }));
+    }
   }
 }
