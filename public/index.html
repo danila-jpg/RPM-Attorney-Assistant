@@ -1562,6 +1562,10 @@
 
   /* API */
 
+  window.rpmRedirectExpiredSession = response => {
+    if (response.status === 401) location.replace(document.body.dataset.sessionEntry || "/app/");
+  };
+
   async function api(url,options={}){
     const response=await fetch(url,{
       signal:AbortSignal.timeout(12000),
@@ -1572,6 +1576,7 @@
       }
     });
 
+    window.rpmRedirectExpiredSession(response);
     const data=await response.json().catch(()=>({}));
 
     if(!response.ok){

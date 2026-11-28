@@ -15,6 +15,7 @@ export async function request(url, method = "GET", body) {
       signal, method, headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body)
     });
+    window.rpmRedirectExpiredSession?.(response);
     if (response.headers.get("content-type")?.includes("application/json")) data = await response.json();
   } catch (error) {
     if (error.name === "TimeoutError") throw new Error("Сервер не ответил вовремя. Повторите запрос.");

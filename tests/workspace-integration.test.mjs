@@ -181,6 +181,18 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     })).status, 415);
   });
 
+  const basic = [["Authorization", "Basic " + Buffer.from("workspace-fallback:test-only").toString("base64")]];
+  for (const route of ["/index.html", "/?tab=dashboard", "/charters", "/training", "/owner"]) {
+    const guest = await send(route);
+    assert.equal(guest.status, 302, route);
+    assert.equal(guest.location, route === "/owner" ? "/admin-login" : "/app/", route);
+    const withBasic = await send(route, { headers: basic });
+    assert.equal(withBasic.status, 302, route);
+    assert.equal(withBasic.location, "/admin-login", route);
+  }
+  for (const route of ["/api/panel/profile", "/api/panel/permissions", "/api/workspace/dashboard"]) {
+    assert.equal((await send(route, { headers: basic })).status, 401, route);
+  }
   const anonymous = await send("/admin");
   assert.equal(anonymous.status, 302);
   assert.equal(anonymous.location, "/admin-login");
@@ -192,9 +204,13 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal(customer.status, 200);
   assert.equal((await send("/admin", { cookie: customer.cookie })).status, 403);
   assert.equal((await send("/training", { cookie: customer.cookie })).status, 200);
+  assert.equal((await send("/api/panel/permissions", { cookie: customer.cookie })).data.isCustomer, true);
+  assert.equal((await send("/owner", { cookie: customer.cookie })).status, 403);
   const staff = await login("workspace-staff", password);
   assert.equal(staff.status, 200);
   const { cookie } = staff;
+  assert.equal((await send("/api/panel/permissions", { cookie, headers: basic })).data.isAdmin, true);
+  assert.equal((await send("/owner", { cookie })).status, 403);
   assert.equal((await send("/index%5Fbackup_before_rewrite.html", { cookie })).status, 404);
   assert.equal((await send("/index.html.backup", { cookie })).status, 404);
   const workspace = await fetch(origin + "/index.html", { headers: { Cookie: cookie } });
@@ -243,6 +259,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal(owner.status, 200);
   assert.equal((await send("/owner", { cookie: owner.cookie })).status, 200);
   assert.equal((await send("/api/panel/permissions", { cookie: owner.cookie })).data.isOwner, true);
+  assert.equal((await send("/owner", { cookie: owner.cookie })).status, 200);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie: owner.cookie, body: customerAppearance })).status, 200);
   assert.equal((await send("/api/panel/profile", { cookie: owner.cookie })).data.profile.theme, "ivory");
   assert.equal((await send("/api/customer/profile", { method: "PUT", cookie: customer.cookie, body: {
@@ -1286,6 +1303,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await importedCard.count(), 0);
       assert.deepEqual(errors, []);
       assert.deepEqual(failedApi, []);
+      await context.clearCookies();
+      await page.locator("#workspaceNotifications").click();
+      await page.waitForURL("**/admin-login");
     } finally { await browser.close(); }
   });
 

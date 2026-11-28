@@ -44,7 +44,9 @@ async function sendWorkspace(req, res) {
     fs.readFile(path.join(__dirname, "private/training.html"), "utf8"),
     req.adminSessionVerified ? fs.readFile(path.join(__dirname, "private/admin.html"), "utf8") : ""
   ]);
-  sendProtectedPage(res, shell.replace("<!-- WORKSPACE_VIEWS -->", () => admin + library + training));
+  const signIn = req.adminSessionVerified ? "/admin-login" : "/app/";
+  sendProtectedPage(res, shell.replace('class="rpm-shell"', 'class="rpm-shell" data-session-entry="' + signIn + '"')
+    .replace("<!-- WORKSPACE_VIEWS -->", () => admin + library + training));
 }
 
 const APP_USER = process.env.APP_USER;
@@ -318,9 +320,14 @@ async function requireAuth(req, res, next) {
     }
   }
 
-  // Существующий Basic Auth остаётся резервным способом входа.
-  if (/^\/admin\/?$/i.test(req.path)) return res.redirect("/admin-login");
-  if (/^\/api\/(?:admin\/self|documents|training|workspace|live|owner\/(?:live|help)-metrics)(?:\/|$)/i.test(req.path)) {
+  // The workspace shell and its identity API require a verified session.
+  const staffPage = /^\/(?:admin|owner)\/?$/i.test(req.path);
+  const workspacePage = /^(?:\/|\/(?:index\.html|charters|training)\/?)$/i.test(req.path);
+  if ((req.method === "GET" || req.method === "HEAD") && (staffPage || workspacePage)) {
+    const staffSignIn = staffPage || req.session?.role === "admin" || /^Basic /i.test(req.get("Authorization") || "");
+    return res.set("Cache-Control", "no-store").redirect(staffSignIn ? "/admin-login" : "/app/");
+  }
+  if (/^\/api\/(?:panel|admin\/self|documents|training|workspace|live|owner\/(?:live|help)-metrics)(?:\/|$)/i.test(req.path)) {
     return res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
   }
   if (!APP_USER || !APP_PASSWORD) {
@@ -1412,11 +1419,12 @@ app.use((req, res, next) => {
   } catch {
     return res.sendStatus(400);
   }
+  if (/(?:^|[/\\])index\.html$/i.test(pathname)) return res.sendStatus(404);
   if (/(?:^|[/\\])index(?:[._-]backup)[^/\\]*$/i.test(pathname) ||
       /(?:^|[/\\])index\.html\.backup[^/\\]*$/i.test(pathname)) return res.sendStatus(404);
   next();
 });
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, "public"), { index: false }));
 
 // =====================================================
 // JSON
