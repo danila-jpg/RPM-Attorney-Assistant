@@ -265,8 +265,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/customer/profile", { method: "PUT", cookie: customer.cookie, body: {
     username: "workspace-customer", display_name: "Новое имя", rp_nickname: "Покупатель"
   } })).status, 200);
-  await send("/api/customer/logout", { method: "POST", cookie: customer.cookie });
-  const customerAgain = await login("workspace-customer", password, "customer");
+  const customerDeviceCookie = customer.cookie.split("; ").find(value => value.startsWith("rpm.device="));
+  assert.ok(customerDeviceCookie);
+  const customerLogout = await send("/api/customer/logout", { method: "POST", cookie: customer.cookie });
+  assert.equal(customerLogout.status, 200);
+  assert.ok(!customerLogout.setCookies.some(value => value.startsWith("rpm.device=")), "logout retains the trusted device cookie");
+  const customerAgain = await send("/api/customer/login", {
+    method: "POST", cookie: customerDeviceCookie, body: { username: "workspace-customer", password }
+  });
+  assert.equal(customerAgain.status, 200);
+  assert.equal((await query("SELECT count(*)::int AS count FROM rpm_devices WHERE user_id=(SELECT id FROM rpm_users WHERE username='workspace-customer') AND revoked_at IS NULL")).rows[0].count, 1);
   const customerProfile = (await send("/api/customer/profile", { cookie: customerAgain.cookie })).data.profile;
   assert.equal(customerProfile.theme, "ivory");
   assert.equal(customerProfile.preferences.text, "large");

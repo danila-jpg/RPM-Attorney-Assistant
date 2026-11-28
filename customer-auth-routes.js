@@ -383,7 +383,9 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
 
   app.post("/api/customer/logout", async (req, res) => {
     try {
-      await destroyLoginSession(req, res);
+      // Keep the long-lived device token so the same browser reuses its existing
+      // rpm_devices row on the next login instead of consuming another slot.
+      await destroyLoginSession(req, res, { clearDevice: false });
       res.json({ success: true });
     } catch (error) {
       console.error("Customer logout:", error.code || error.name);
