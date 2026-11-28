@@ -877,7 +877,7 @@
       <label>Доказательства и дополнительные материалы</label>
       <textarea id="caseEvidence" placeholder="Видео, документы, показания..."></textarea>
 
-      <button id="legacyAnalysisButton" class="primary" onclick="runAI('analyze')">Провести анализ</button>
+      <button id="legacyAnalysisButton" class="primary" data-workspace-action="click:analysis">Провести анализ</button>
       <label>Режим структурированного анализа
         <select id="structuredMode">
           <option value="analyze">Анализ дела</option>
@@ -892,7 +892,7 @@
           <option value="draft">Подготовка документа</option>
         </select>
       </label>
-      <button id="structuredAnalysisButton" class="secondary" onclick="runStructuredAnalysis(this)">Запустить структурированный анализ</button>
+      <button id="structuredAnalysisButton" class="secondary" data-workspace-action="click:structured">Запустить структурированный анализ</button>
 
       <div class="result-legend">
         <span class="legend-item">🟢 Разрешено</span>
@@ -914,22 +914,22 @@
         </aside>
       </div>
 
-      <button class="secondary" onclick="saveCurrentCase()">Сохранить дело</button>
+      <button class="secondary" data-workspace-action="click:save-case">Сохранить дело</button>
 
-      <button id="documentExport" class="secondary" onclick="exportAnalysisPDF()">Сформировать анализ в PDF</button>
+      <button id="documentExport" class="secondary" data-workspace-action="click:export-analysis">Сформировать анализ в PDF</button>
     </div>
 
     <div class="panel">
       <h2>Оценка ответа сотрудника</h2>
       <label>Ответ сотрудника</label>
       <textarea id="officerAnswer" placeholder="Например: 9.7"></textarea>
-      <button class="primary" onclick="runAI('evaluate_answer')">Оценить ответ</button>
+      <button class="primary" data-workspace-action="click:evaluate-answer">Оценить ответ</button>
       <div id="evaluationResult" class="result hidden"></div>
     </div>
 
     <div class="panel">
       <h2>Уточняющие вопросы</h2>
-      <button class="primary" onclick="runAI('followup')">Сформировать вопросы</button>
+      <button class="primary" data-workspace-action="click:followup">Сформировать вопросы</button>
       <div id="followupResult" class="result hidden"></div>
     </div>
   </section>
@@ -971,11 +971,11 @@
         ассистент должен указать, какие сведения ещё необходимо установить.
       </p>
 
-      <button class="primary" id="policeCheckButton" onclick="runPoliceCheck()">
+      <button class="primary" id="policeCheckButton" data-workspace-action="click:police-check">
         Проверить действия полиции
       </button>
 
-      <button class="secondary" onclick="exportPoliceCheckPDF()">
+      <button class="secondary" data-workspace-action="click:export-police">
         📄 Скачать проверку в PDF
       </button>
 
@@ -1009,8 +1009,8 @@
 
       <div id="policeQuestionsList"></div>
 
-      <button class="primary" onclick="evaluatePoliceAnswers()">Проверить ответы сотрудника</button>
-      <button class="secondary" onclick="clearPoliceAnswers()">Очистить ответы</button>
+      <button class="primary" data-workspace-action="click:evaluate-police">Проверить ответы сотрудника</button>
+      <button class="secondary" data-workspace-action="click:clear-police">Очистить ответы</button>
 
       <div id="questionsResult" class="result hidden"></div>
     </div>
@@ -1025,7 +1025,7 @@
     <div class="panel">
       <label>Ваш вопрос</label>
       <textarea id="referenceQuestion" placeholder="Например: Какие основания предусмотрены для задержания?"></textarea>
-      <button class="primary" onclick="runAI('reference')">Найти информацию</button>
+      <button class="primary" data-workspace-action="click:reference">Найти информацию</button>
       <div id="referenceResult" class="result hidden"></div>
     </div>
   </section>
@@ -1050,12 +1050,12 @@
   <section id="history" class="tab">
     <h1>История дел</h1>
     <p class="subtitle">Сохранённые материалы дел.</p>
-    <button class="secondary" onclick="loadCases()">Обновить список</button>
-    <button class="secondary" onclick="exportCasesBackup()">
+    <button class="secondary" data-workspace-action="click:load-cases">Обновить список</button>
+    <button class="secondary" data-workspace-action="click:export-cases-backup">
       💾 Скачать резервную копию JSON
     </button>
 
-    <button class="secondary" onclick="document.getElementById('casesBackupFile').click()">
+    <button class="secondary" data-workspace-action="click:choose-backup">
       📥 Восстановить из JSON
     </button>
 
@@ -1065,19 +1065,19 @@
             id="casesBackupFile"
             accept=".json,application/json"
             style="display:none"
-            onchange="importCasesBackup(this.files[0]); this.value=''"
+            data-workspace-action="change:import-backup"
     >
 
     <div style="display:flex; gap:10px; flex-wrap:wrap; margin:12px 0;">
-      <button class="secondary" onclick="exportCasesBackup()">
+      <button class="secondary" data-workspace-action="click:export-cases-backup">
         💾 Экспорт JSON
       </button>
 
-      <button class="secondary" onclick="document.getElementById('casesBackupFile').click()">
+      <button class="secondary" data-workspace-action="click:choose-backup">
         📥 Восстановить из JSON
       </button>
 
-      <button class="secondary" onclick="exportAllCasesPDF()">
+      <button class="secondary" data-workspace-action="click:export-cases">
         📚 Скачать весь архив PDF
       </button>
     </div>
@@ -1087,18 +1087,18 @@
               type="text"
               id="casesSearch"
               placeholder="🔎 Поиск по названию дела..."
-              oninput="renderFilteredCases()"
+              data-workspace-action="input:filter-cases"
               style="flex:1; min-width:220px;"
       >
 
       <input
               type="date"
               id="casesDateFilter"
-              onchange="renderFilteredCases()"
+              data-workspace-action="change:filter-cases"
               style="min-width:160px;"
       >
 
-      <button class="secondary" onclick="resetCasesFilters()">
+      <button class="secondary" data-workspace-action="click:reset-case-filters">
         Сбросить фильтры
       </button>
     </div>
@@ -1118,7 +1118,7 @@
       Перед восстановлением текущая версия также будет сохранена.
     </p>
 
-    <button class="secondary" onclick="loadBackups()">
+    <button class="secondary" data-workspace-action="click:load-backups">
       Обновить список
     </button>
 
@@ -1150,13 +1150,13 @@
     <div id="lawsList">Загрузка...</div>
 
     <div class="panel">
-      <button class="secondary" onclick="toggleLawEditor()">⚙ Редактор законодательства</button>
+      <button class="secondary" data-workspace-action="click:toggle-law-editor">⚙ Редактор законодательства</button>
 
       <div id="lawEditorPanel" class="hidden">
         <label>JSON</label>
         <textarea id="lawsEditor" style="min-height:300px"></textarea>
-        <button class="primary" onclick="saveLaws()">Сохранить изменения</button>
-        <button class="secondary" onclick="loadLaws()">Отменить изменения</button>
+        <button class="primary" data-workspace-action="click:save-laws">Сохранить изменения</button>
+        <button class="secondary" data-workspace-action="click:load-laws">Отменить изменения</button>
       </div>
     </div>
   </section>
@@ -1192,7 +1192,7 @@
         placeholder="Логин или RP-ник..."
       >
 
-      <button class="secondary" onclick="loadCustomers()">
+      <button class="secondary" data-workspace-action="click:load-customers">
         Обновить список
       </button>
     </div>
@@ -1204,7 +1204,7 @@
     <div class="panel" id="customerDetails" style="display:none;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <h2 id="customerDetailsTitle">Карточка покупателя</h2>
-        <button class="secondary" onclick="closeCustomerDetails()">
+        <button class="secondary" data-workspace-action="click:close-customer">
           Вернуться к списку
         </button>
       </div>
@@ -1623,11 +1623,13 @@
   /* БИБЛИОТЕКА ЗАКОНОВ И УЛУЧШЕННЫЙ ПОИСК */
 
   function getDocuments(){
-    if(Array.isArray(lawsData)) return lawsData.filter(doc => !doc.type || doc.type === "law");
-    if(lawsData && Array.isArray(lawsData.documents)) {
-      return lawsData.documents.filter(doc => !doc.type || doc.type === "law");
-    }
-    return [];
+    const documents = Array.isArray(lawsData) ? lawsData : lawsData?.documents;
+    return (documents || []).filter(doc => doc && (!doc.type || doc.type === "law") &&
+      !["archived", "draft"].includes(doc.status));
+  }
+
+  function getLibraryArticles(doc){
+    return lawsData?.articleIndex?.[doc.id] ?? (Array.isArray(doc.articles) ? doc.articles : []);
   }
 
   function getArticleText(article){
@@ -1658,7 +1660,8 @@
 
       const editor = $("lawsEditor");
       if(editor){
-        editor.value = JSON.stringify(lawsData, null, 2);
+        const { articleIndex, ...editable } = lawsData;
+        editor.value = JSON.stringify(editable, null, 2);
       }
 
       renderLaws();
@@ -1679,6 +1682,8 @@
       doc.id,
       doc.category,
       article.number,
+      article.chapterTitle,
+      article.sectionTitle,
       article.title,
       article.status,
       getArticleText(article),
@@ -1743,7 +1748,7 @@
 
     let totalArticles = 0;
     documents.forEach(doc => {
-      totalArticles += Array.isArray(doc.articles) ? doc.articles.length : 0;
+      totalArticles += getLibraryArticles(doc).length;
     });
 
     const stats = $("lawStats");
@@ -1765,7 +1770,7 @@
     const filtered = documents.map(doc => {
       if(type !== "all" && getDocumentType(doc) !== type) return null;
 
-      const articles = Array.isArray(doc.articles) ? doc.articles : [];
+      const articles = getLibraryArticles(doc);
 
       const documentText = normalizeSearch([
         doc.name, doc.title, doc.id, doc.category
@@ -1784,7 +1789,7 @@
         matchingArticles = articles;
       }
 
-      if(!matchingArticles.length) return null;
+      if(searchWords.length && !documentMatches && !matchingArticles.length) return null;
       return {doc, articles: matchingArticles};
     }).filter(Boolean);
 
@@ -1820,12 +1825,22 @@
 
       const content = makeElement("div", "law-content");
 
+      let lastChapter, lastSection;
       articles.forEach(article => {
+        if (article.chapterTitle && article.chapterTitle !== lastChapter) {
+          content.appendChild(highlightedElement("h3", "", article.chapterTitle));
+          lastChapter = article.chapterTitle;
+          lastSection = undefined;
+        }
+        if (article.sectionTitle && article.sectionTitle !== lastSection) {
+          content.appendChild(highlightedElement("h4", "", article.sectionTitle));
+          lastSection = article.sectionTitle;
+        }
         const articleBox = makeElement("details", "article");
 
         const articleSummary = highlightedElement(
                 "summary", "",
-                "Статья " + (article.number ?? "—") +
+                article.kind === "article" ? article.title : "Статья " + (article.number ?? "—") +
                 ". " + (article.title || "Без названия")
         );
 
@@ -1885,8 +1900,7 @@
         body: JSON.stringify(parsed)
       });
 
-      lawsData = parsed;
-      renderLaws();
+      await loadLaws();
 
       toast("Законы сохранены.");
     }catch(error){
@@ -4758,6 +4772,38 @@
     renderLegalReasoning([]);
     $("caseTitle").focus();
   };
+
+  const workspaceActions = new Map([
+    ["click:analysis", () => runAI('analyze')],
+    ["click:structured", event => runStructuredAnalysis(event.currentTarget)],
+    ["click:save-case", saveCurrentCase],
+    ["click:export-analysis", exportAnalysisPDF],
+    ["click:evaluate-answer", () => runAI('evaluate_answer')],
+    ["click:followup", () => runAI('followup')],
+    ["click:police-check", runPoliceCheck],
+    ["click:export-police", exportPoliceCheckPDF],
+    ["click:evaluate-police", evaluatePoliceAnswers],
+    ["click:clear-police", clearPoliceAnswers],
+    ["click:reference", () => runAI('reference')],
+    ["click:load-cases", loadCases],
+    ["click:export-cases-backup", exportCasesBackup],
+    ["click:choose-backup", () => $('casesBackupFile').click()],
+    ["change:import-backup", event => { const input = event.currentTarget; importCasesBackup(input.files[0]); input.value = ""; }],
+    ["click:export-cases", exportAllCasesPDF],
+    ["input:filter-cases", renderFilteredCases],
+    ["change:filter-cases", renderFilteredCases],
+    ["click:reset-case-filters", resetCasesFilters],
+    ["click:load-backups", loadBackups],
+    ["click:toggle-law-editor", toggleLawEditor],
+    ["click:save-laws", saveLaws],
+    ["click:load-laws", loadLaws],
+    ["click:load-customers", loadCustomers],
+    ["click:close-customer", closeCustomerDetails]
+  ]);
+  for (const control of document.querySelectorAll("[data-workspace-action]")) {
+    const key = control.dataset.workspaceAction;
+    control.addEventListener(key.split(":")[0], workspaceActions.get(key));
+  }
 
   $("lawSearch").addEventListener("input",renderLaws);
   api("/api/law-revisions").then(({ revisions }) => {

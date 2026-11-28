@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,13 +10,29 @@ const policy = [
   "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:"
 ];
 
+function contentSecurityPolicy({ nonce, workspace = false } = {}) {
+  const scripts = ["'self'"];
+  if (nonce) scripts.push("'nonce-" + nonce + "'");
+  return [...policy, "script-src " + scripts.join(" "), "script-src-attr 'none'",
+    workspace ? "frame-src 'self' blob:" : "frame-src 'none'"].join("; ");
+}
+
+export function sendProtectedPage(res, html) {
+  const nonce = randomBytes(24).toString("base64");
+  const body = html.replace(/<script(?=[\s>])/gu, '<script nonce="' + nonce + '"');
+  return res.set({
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": contentSecurityPolicy({ nonce, workspace: true })
+  }).type("html").send(body);
+}
+
 export function browserSecurity(req, res, next) {
   res.set({
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
-    "Content-Security-Policy": [...policy, "script-src 'self' 'unsafe-inline'", "frame-src 'self' blob:"].join("; ")
+    "Content-Security-Policy": contentSecurityPolicy()
   });
   if (process.env.RENDER_GIT_COMMIT) res.set("X-RPM-Revision", process.env.RENDER_GIT_COMMIT);
   const safe = ["GET", "HEAD", "OPTIONS"].includes(req.method);
@@ -114,16 +131,12 @@ ${home ? '<link rel="stylesheet" href="/subscription-plans.css"><script type="mo
 
 export function registerPublicSite(app, root) {
   const directory = path.join(root, "site");
-  const strict = (req, res, next) => {
-    res.set("Content-Security-Policy", [...policy, "script-src 'self'", "frame-src 'none'"].join("; "));
-    next();
-  };
-  app.use(["/app", "/admin-login"], strict, (req, res, next) => {
+  app.use(["/app", "/admin-login"], (req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
   });
   for (const name of ["site.css", "catalog.js", "logo.png", "preview.png"]) {
-    app.get("/site/" + name, strict, (req, res) => res.sendFile(path.join(directory, name)));
+    app.get("/site/" + name, (req, res) => res.sendFile(path.join(directory, name)));
   }
   for (const name of ["analysis.png", "reference.png"]) {
     app.get("/help-images/" + name, (req, res) => res.sendFile(path.join(root, "public", "help-images", name)));
@@ -131,9 +144,9 @@ export function registerPublicSite(app, root) {
   app.get("/favicon.ico", (req, res) => res.sendFile(path.join(directory, "favicon.ico")));
   app.get("/", (req, res, next) => {
     if (typeof req.query.tab === "string") return next("route");
-    strict(req, res, () => res.type("html").send(page("RPM Attorney Assistant", landing, "/")));
+    res.type("html").send(page("RPM Attorney Assistant", landing, "/"));
   });
   for (const [pathname, [title, body]] of Object.entries(pages)) {
-    app.get(pathname, strict, (req, res) => res.type("html").send(page(title, body, pathname)));
+    app.get(pathname, (req, res) => res.type("html").send(page(title, body, pathname)));
   }
 }

@@ -86,6 +86,28 @@ export function searchableEntries(doc) {
   return entries;
 }
 
+export function lawArticles(doc, entries = doc.structure ? searchableEntries(doc) : null) {
+  if (!entries) return Array.isArray(doc.articles) ? doc.articles : [];
+  const articles = [];
+  let current, chapterTitle, sectionTitle;
+  for (const entry of entries) {
+    if (entry.kind === "chapter") {
+      chapterTitle = entry.title;
+      sectionTitle = null;
+    }
+    if (entry.kind === "section") sectionTitle = entry.title;
+    if (entry.kind === "article") {
+      current = { ...entry, chapterTitle, sectionTitle };
+      articles.push(current);
+    } else if (entry.kind === "chapter" || entry.kind === "section") {
+      current = null;
+    } else if (current && entry.text) {
+      current.text += "\n" + entry.text;
+    }
+  }
+  return articles;
+}
+
 export function citation(doc, entry) {
   const parts = [doc.name];
   if (entry.chapter) parts.push(`глава ${entry.chapter}`);
@@ -99,8 +121,8 @@ export function citation(doc, entry) {
 }
 
 export function resolveNorm(documents, query) {
-  const aliases = { epk: ["епк", "единый процессуальный кодекс"], uk: ["ук"], ak: ["ак"], "charter-cpd": ["устав cpd", "устав цпд"] };
-  const normalized = String(query).normalize("NFKC").toLowerCase().replaceAll("ё", "е");
+  const aliases = { epk: ["епк", "единый процессуальный кодекс"], supervision: ["анк", "административно-надзорный кодекс"], uk: ["ук"], ak: ["ак"], "charter-cpd": ["устав cpd", "устав цпд"] };
+  const normalized = String(query).normalize("NFKC").toLowerCase().replaceAll("ё", "е").replace(/[‐‑–—]/gu, "-");
   const prefix = normalized.split(/,|\s+(?:глава|раздел|статья|пункт|подпункт|примечание|редакция)\s/u)[0].trim();
   const fields = {};
   for (const [label, key] of Object.entries({ глава: "chapter", раздел: "section", статья: "article", пункт: "point", подпункт: "subpoint", примечание: "note", редакция: "revision" })) {
@@ -114,7 +136,7 @@ export function resolveNorm(documents, query) {
   if (fields.revision && /^\d{2}\.\d{2}\.\d{4}$/.test(fields.revision)) {
     fields.revision = fields.revision.split(".").reverse().join("-");
   }
-  const docMatches = documents.filter(doc => [doc.id, doc.documentId, ...(aliases[doc.documentId || doc.id] || []), doc.name].some(name => name?.toLowerCase().replaceAll("ё", "е") === prefix)
+  const docMatches = documents.filter(doc => [doc.id, doc.documentId, ...(aliases[doc.documentId || doc.id] || []), doc.name].some(name => name?.toLowerCase().replaceAll("ё", "е").replace(/[‐‑–—]/gu, "-") === prefix)
     && (fields.revision ? doc.revision === fields.revision : doc.status !== "archived" || doc.id === prefix));
   const kind = ["note", "subpoint", "point", "article", "section", "chapter"].find(key => Object.hasOwn(fields, key));
   const matches = docMatches.flatMap(doc => documentEntries(doc)

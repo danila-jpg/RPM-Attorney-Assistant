@@ -1,4 +1,4 @@
-export function requestLimit(limit, durationMs, identify = req => req.userId ? "account:" + req.userId : "ip:" + req.ip) {
+export function requestLimit(limit, durationMs, { identify = req => req.userId ? "account:" + req.userId : "ip:" + req.ip, refundOnSuccess = false } = {}) {
   const windows = new Map();
   return (req, res, next) => {
     const now = Date.now();
@@ -16,6 +16,10 @@ export function requestLimit(limit, durationMs, identify = req => req.userId ? "
       return res.set("Retry-After", String(Math.ceil((window.until - now) / 1000)))
         .status(429).json({ error: "Слишком много запросов. Попробуйте позже." });
     }
+    if (refundOnSuccess) res.once("finish", () => {
+      if (res.statusCode < 200 || res.statusCode >= 300 || windows.get(key) !== window) return;
+      if (--window.count === 0) windows.delete(key);
+    });
     next();
   };
 }

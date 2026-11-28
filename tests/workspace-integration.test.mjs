@@ -146,7 +146,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       body: body ? JSON.stringify(body) : undefined
     });
     const responseBody = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : await response.text();
-    return { status: response.status, data: responseBody, location: response.headers.get("location"), cookie: response.headers.getSetCookie().map(value => value.split(";")[0]).join("; ") };
+    const setCookies = response.headers.getSetCookie();
+    return { status: response.status, data: responseBody, location: response.headers.get("location"), setCookies, cookie: setCookies.map(value => value.split(";")[0]).join("; ") };
   }
   const login = (username, input, role = "admin") => send(`/api/${role}/login`, { method: "POST", body: { username, password: input } });
 
@@ -159,6 +160,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(response.headers.get("x-content-type-options"), "nosniff", url);
       assert.equal(response.headers.get("www-authenticate"), null, url);
     }
+    const root = await fetch(origin);
+    const landing = await root.text();
+    assert.match(landing, /property="og:image" content="https:\/\/rpm-attorney-assistant\.onrender\.com\/site\/preview\.png"/);
+    const preview = await fetch(origin + "/site/preview.png");
+    assert.equal(preview.headers.get("content-type"), "image/png");
+    const png = Buffer.from(await preview.arrayBuffer());
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
+    assert.equal(root.headers.get("x-frame-options"), "DENY");
+    assert.match(root.headers.get("content-security-policy"), /form-action 'self'/);
+    assert.equal((await send("/api/cases")).status, 401);
     const signIn = await fetch(origin + "/app/");
     assert.match(signIn.headers.get("content-security-policy"), /script-src 'self';/);
     assert.match(await signIn.text(), /method="post" action="\/api\/customer\/login"/);
@@ -186,6 +197,15 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const { cookie } = staff;
   assert.equal((await send("/index%5Fbackup_before_rewrite.html", { cookie })).status, 404);
   assert.equal((await send("/index.html.backup", { cookie })).status, 404);
+  const workspace = await fetch(origin + "/index.html", { headers: { Cookie: cookie } });
+  const workspaceCsp = workspace.headers.get("content-security-policy");
+  const nonce = workspaceCsp.match(/script-src 'self' 'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce);
+  assert.match(workspaceCsp, /script-src-attr 'none'/);
+  assert.ok((await workspace.text()).includes('<script nonce="' + nonce + '"'));
+  const nextWorkspace = await fetch(origin + "/index.html", { headers: { Cookie: cookie } });
+  assert.notEqual(nextWorkspace.headers.get("content-security-policy"), workspaceCsp);
+  await nextWorkspace.body.cancel();
   const clientsUrl = "/api/workspace/clients";
   assert.equal((await send(clientsUrl)).status, 401);
   const clientData = { rp_name: "Клиент <em>CPD</em>", organization: "CPD", notes: "Приватная заметка" };
@@ -275,6 +295,35 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   } finally {
     await db.exec("ALTER TABLE rpm_admin_activity_fixture RENAME TO rpm_admin_activity");
   }
+  await t.test("the ANK announcement appears once and read state belongs to each account", async () => {
+    const path = "/api/workspace/notifications";
+    const id = "system:7c14d063-15c7-458a-b81c-4a6b3a32b538";
+    const notices = async auth => (await send(path, { cookie: auth })).data.filter(item => item.id === id);
+    const [notice] = await notices(cookie);
+    assert.equal(notice.read, false);
+    assert.equal(notice.paragraphs.length, 4);
+    assert.deepEqual(notice.actions.map(action => action.href), [
+      "/charters?doc=supervision", "/charters?view=history&doc=supervision#documentHistory"
+    ]);
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await send(path + "/read", { cookie, method: "POST", body: { id } })).status, 200);
+    }
+    assert.deepEqual((await notices(cookie)).map(item => item.read), [true]);
+    assert.deepEqual((await notices(customerAgain.cookie)).map(item => item.read), [false]);
+    const { rows } = await query("SELECT count(*)::int AS count FROM rpm_workspace_announcements WHERE id=$1", [id.slice(7)]);
+    assert.equal(rows[0].count, 1);
+  });
+  const library = await send("/api/laws", { cookie });
+  assert.equal(library.status, 200);
+  assert.equal(library.data.articleIndex.epk.length, 51);
+  assert.equal(library.data.archivedDocuments.find(doc => doc.id === "epk-archive-1").articles.length, 53);
+  const removedEpk = await send("/api/laws", { method: "PUT", cookie: owner.cookie,
+    body: { documents: library.data.documents.filter(doc => doc.id !== "epk") } });
+  assert.equal(removedEpk.status, 400);
+  const epkSearch = await send("/api/laws/search?" + new URLSearchParams({ q: "ЕПК, глава III, статья 3, пункт 3.4" }), { cookie });
+  assert.equal(epkSearch.data.totalArticles, 516);
+  assert.equal(epkSearch.data.exact.matches[0]?.documentId, "epk");
+  assert.ok(epkSearch.data.results.some(article => article.documentId === "epk" && article.anchor));
   const exact = await send("/api/documents/resolve?q=" + encodeURIComponent("ЕПК, глава III, статья 3, пункт 3.4"), { cookie });
   assert.equal(exact.data.status, "confirmed");
   assert.equal((await send("/api/documents/epk", { cookie })).data.history[0].revision, "2026-10-09");
@@ -578,9 +627,17 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await send("/api/customer/register", { method: "POST", body: registration,
       headers: [["Sec-Fetch-Site", "cross-site"]] })).status, 403);
     assert.equal((await register({ ...registration, confirmation: "different" })).status, 400);
-    const registered = await register(registration);
+    const registered = await send("/api/customer/register", {
+      method: "POST", body: registration, headers: [["X-Forwarded-Proto", "https"]]
+    });
     assert.equal(registered.status, 200, JSON.stringify(registered.data));
     assert.ok(registered.cookie);
+    for (const name of ["rpm.sid", "rpm.device"]) {
+      const cookie = registered.setCookies.find(value => value.startsWith(name + "="));
+      for (const attribute of ["Secure", "HttpOnly", "SameSite=Lax"]) {
+        assert.ok(cookie.split("; ").includes(attribute), name + " " + attribute);
+      }
+    }
     const anotherSession = await send("/api/customer/login", {
       method: "POST", body: { username: registration.username, password: registration.password }
     });
@@ -609,6 +666,42 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_licenses WHERE order_id=$1", [expiredOrder.data.order.id])).rows[0].count, 0);
   });
 
+  await t.test("ANK is current across search, model modes, Live and training", async () => {
+    const q = "АНК, глава VI, статья 2, пункт 2.1";
+    const search = await send("/api/laws/search?" + new URLSearchParams({ q }), { cookie });
+    assert.match(search.data.exact.matches[0].reference, /2026-11-27/);
+    const docs = await send("/api/documents/supervision", { cookie });
+    assert.equal(docs.status, 200);
+    assert.equal(docs.data.history[0].revision, "2026-10-09");
+    const revisions = await send("/api/law-revisions?" + new URLSearchParams({
+      before: "supervision-archive-2026-10-09", after: "supervision"
+    }), { cookie });
+    assert.equal(revisions.status, 200);
+    assert.ok(revisions.data.changes.some(change => change.status === "added"));
+    const training = await send("/api/training/attempts", { method: "POST", cookie,
+      body: { mode: "cards", size: 5, documentIds: ["supervision"] } });
+    assert.equal(training.status, 200);
+    assert.equal(training.data.questions.length, 5);
+    assert.ok(training.data.questions.every(question => question.reference.includes("2026-11-27")));
+    await query("DELETE FROM rpm_training_attempts WHERE id=$1", [training.data.id]);
+    for (const mode of ["analyze", "police_check", "reference", "questions", "evaluate_answer", "followup"]) {
+      const result = await send("/api/attorney-assist", { method: "POST", cookie,
+        body: { mode, caseData: { description: q } } });
+      assert.equal(result.status, 200, mode);
+      assert.match(modelContext, /редакция 2026-11-27/u, mode);
+      assert.match(modelContext, /пункт 1.4/u, mode);
+      assert.doesNotMatch(modelContext, /редакция 2026-10-09/u, mode);
+    }
+    for (const detail of ["instant", "brief", "full"]) {
+      const result = await send("/api/live/analyze", { method: "POST", cookie,
+        body: { mode: "live_quick_analysis", detail, entries: [{ kind: "Факт", text: q }] } });
+      assert.equal(result.status, 200, detail);
+      const first = JSON.parse(modelContext).sources[0];
+      assert.match(first.reference, /2026-11-27/u);
+      assert.ok(first.interpretationNotes.length);
+      assert.doesNotMatch(modelContext, /2026-10-09/u);
+    }
+  });
   await t.test("Live Assistant in a mobile viewport with speech stubs and real HTTP", { skip: !process.env.WORKSPACE_TEST_BROWSER }, async () => {
     const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
     const browser = await chromium.launch({ executablePath: process.env.WORKSPACE_TEST_BROWSER, headless: true });
@@ -833,6 +926,26 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await page.locator("#publicPlanCards .subscription-card").count(), 8);
       await page.getByLabel("Сравнить тарифы").selectOption("duration_days");
       assert.match(await page.locator("#publicPlanCards .subscription-card").first().textContent(), /1 день/);
+      const loginForm = page.locator("#loginForm");
+      const loginButton = loginForm.getByRole("button", { name: "Войти" });
+      const errorsBeforeInvalidLogin = failedApi.length;
+      let respond;
+      const waitForAssertion = new Promise(resolve => { respond = resolve; });
+      await page.route("**/api/customer/login", async route => {
+        const response = await route.fetch();
+        await waitForAssertion;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      await loginForm.locator('[name="username"]').fill("fixture-missing-user");
+      await loginForm.locator('[name="password"]').fill("fixture-invalid-password");
+      await loginButton.click();
+      try {
+        assert.equal(await loginForm.getAttribute("aria-busy"), "true");
+        assert.equal(await loginForm.getByRole("button", { name: "Подождите…" }).isDisabled(), true);
+      } finally { respond(); }
+      await page.getByRole("alert").filter({ hasText: "Неверное имя пользователя или пароль." }).waitFor();
+      assert.equal(await loginButton.isEnabled(), true);
+      assert.deepEqual(failedApi.splice(errorsBeforeInvalidLogin).map(url => new URL(url).pathname), ["/api/customer/login"]);
       await page.getByRole("button", { name: "Регистрация", exact: true }).click();
       await page.getByRole("button", { name: "Создать аккаунт" }).waitFor();
       await page.locator("#registerPassword + button").click();
@@ -868,9 +981,21 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         const panel = getComputedStyle(document.querySelector(".panel"));
         return [body.fontFamily, body.backgroundColor, panel.backgroundColor, panel.borderRadius];
       });
+      const bell = page.locator("#workspaceNotifications");
+      await bell.click();
+      await page.getByText("Обновление законодательства — АНК", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Ознакомиться с кодексом" }).getAttribute("href"), "/charters?doc=supervision");
+      assert.equal(await page.getByRole("link", { name: "Посмотреть изменения" }).getAttribute("href"), "/charters?view=history&doc=supervision#documentHistory");
+      await page.keyboard.press("Escape");
       const cabinetStyles = await themeStyles();
       await page.goto(origin + "/index.html");
       await page.locator(".rpm-metrics .rpm-metric").last().waitFor();
+      await page.evaluate(() => window.rpmNavigate("/?tab=laws"));
+      const epk = page.locator("#lawsList > details").filter({ hasText: "ЕДИНЫЙ ПРОЦЕССУАЛЬНЫЙ КОДЕКС ШТАТА RPM" });
+      await epk.waitFor();
+      assert.equal(await page.locator("#lawsList > details").count(), 14);
+      assert.equal(await epk.locator(".article").count(), 51);
+      assert.match(await page.locator("#lawStats").textContent(), /516/);
       await page.evaluate(() => window.rpmNavigate("/?tab=analysis"));
       await page.locator("#caseDescription").fill("Проверка документов сотрудником CPD");
       await page.locator("#structuredMode").selectOption("evidence");
@@ -1163,5 +1288,20 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.deepEqual(failedApi, []);
     } finally { await browser.close(); }
   });
-});
 
+  await t.test("sign-in limits by IP and normalized username", async () => {
+    const url = "/api/customer/login";
+    const attempt = (username, ip) => send(url, {
+      method: "POST", body: { username, password: "fixture-only" },
+      headers: [["X-Forwarded-For", ip]]
+    });
+    for (let n = 1; n <= 15; n++) {
+      assert.equal((await attempt("fixture-rate-limit", "192.0.2." + n)).status, 401);
+    }
+    assert.equal((await attempt(" FIXTURE-RATE-LIMIT ", "192.0.2.16")).status, 429);
+    for (let n = 1; n <= 20; n++) {
+      assert.equal((await attempt("fixture-ip-" + n, "192.0.2.90")).status, 401);
+    }
+    assert.equal((await attempt("fixture-ip-last", "192.0.2.90")).status, 429);
+  });
+});

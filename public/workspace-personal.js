@@ -100,14 +100,28 @@ window.addEventListener("keydown", event => {
 const inbox = dialog("Уведомления");
 const inboxStatus = status();
 const messages = element("div");
+const notificationsButton = byId("workspaceNotifications");
 inbox.append(inboxStatus, messages);
 async function showInbox() {
   inboxStatus.textContent = "Загрузка…";
   try {
     const notices = await request("/api/workspace/notifications");
+    const unread = notices.filter(notice => !notice.read).length;
+    notificationsButton.toggleAttribute("data-unread", unread > 0);
+    if (unread) notificationsButton.setAttribute("aria-description", "Непрочитанных: " + unread);
+    else notificationsButton.removeAttribute("aria-description");
     const items = notices.map(notice => {
       const item = element("li");
       item.append(notice.href ? element("a", notice.title, { href: notice.href }) : element("span", notice.title));
+      if (notice.paragraphs?.length) item.append(...notice.paragraphs.map(text => element("p", text)));
+      if (notice.actions?.length) {
+        const links = element("div", "", { class: "rpm-row" });
+        links.append(...notice.actions.map(({ label, href }) => element("a", label, { href, class: "rpm-action" })));
+        links.addEventListener("click", event => {
+          if (event.target.closest("a") && inbox.open) inbox.close();
+        });
+        item.append(links);
+      }
       if (notice.read) item.append(element("small", "Прочитано"));
       else item.append(button("Отметить прочитанным", async event => {
         const control = event.currentTarget;
@@ -125,10 +139,12 @@ async function showInbox() {
     inboxStatus.textContent = "";
   } catch (error) { inboxStatus.textContent = error.message; }
 }
-byId("workspaceNotifications").addEventListener("click", () => {
+notificationsButton.addEventListener("click", () => {
   if (!inbox.open) inbox.showModal();
   showInbox();
 });
+if (window.rpmPermissionsReady) showInbox();
+else window.addEventListener("rpm-permissions-ready", showInbox, { once: true });
 
 const favoriteLabels = { law: "Законы", article: "Статьи", document: "Документы", case: "Дела", question: "Учебные вопросы" };
 const actionLink = (label, href, icon, primary = false) => {

@@ -169,7 +169,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     await recordAdminAuth(pool, req.userId, "Выход");
     res.json({ success: true });
   }));
-  app.post("/api/admin/self/password", requireSession, requestLimit(12, 15 * 60_000), route(async (req, res) => {
+  app.post("/api/admin/self/password", requireSession, requestLimit(12, 15 * 60_000, { refundOnSuccess: true }), route(async (req, res) => {
     const { current, password, confirmation } = req.body || {};
     if (typeof current !== "string" || Buffer.byteLength(current) > 72 || typeof password !== "string" ||
         password.length < 12 || Buffer.byteLength(password) > 72 || password !== confirmation) {
@@ -417,11 +417,25 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
       counts, announcements, isAdmin: req.isAdmin === true,
       canAnnounce: Boolean(req.isOwner && req.adminSessionVerified) });
   }));
+  const ankAnnouncementId = "7c14d063-15c7-458a-b81c-4a6b3a32b538";
+  const ankAnnouncement = {
+    paragraphs: [
+      "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
+      "Новая редакция содержит 6 глав и 43 статьи. Обновлены положения о надзорной деятельности, полномочиях Правительства и ФБР, порядке проведения проверок и критериях оценки государственных структур.",
+      "Юридический ИИ, Live Assistant и остальные инструменты используют актуальную редакцию кодекса.",
+      "Рекомендуем ознакомиться с обновлённым законодательством."
+    ],
+    actions: [
+      { label: "Ознакомиться с кодексом", href: documentLink("supervision") },
+      { label: "Посмотреть изменения", href: "/charters?view=history&doc=supervision#documentHistory" }
+    ]
+  };
+
   async function notifications(userId) {
     const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }] = await Promise.all([
       personalOverview(userId),
       pool.query("SELECT notification_id FROM rpm_workspace_notification_reads WHERE user_id=$1", [userId]),
-      loadLaws(), pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY published_at DESC LIMIT 20")
+      loadLaws(), pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId])
     ]);
     const result = attempts.filter(item => item.mode === "exam").map(attempt => {
       const percent = Math.round(Object.values(attempt.answers).filter(item => item.correct).length * 100 / attempt.questions.length);
@@ -436,13 +450,20 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     for (const event of events.filter(item => withinWeek(new Date(item.starts_at).getTime()))) {
       result.push({ id: "event:" + event.id, title: "Скоро · " + event.title, href: "/?tab=calendar" });
     }
-    for (const doc of getDocuments(laws).filter(item => item.revision &&
+    const activeDocuments = getDocuments(laws);
+    const hasAnkNotice = announcements.some(item => item.id === ankAnnouncementId) &&
+      activeDocuments.some(doc => doc.id === "supervision" && doc.revision === "2026-11-27");
+    for (const doc of activeDocuments.filter(item => item.revision &&
+        !(hasAnkNotice && item.id === "supervision") &&
         (laws.archivedDocuments || []).some(old => old.documentId === item.id) &&
         withinWeek(Date.parse(item.revision)) && Date.parse(item.revision) <= now)) {
       result.push({ id: "revision:" + doc.id + ":" + doc.revision, title: "Новая редакция · " + doc.name,
         href: documentLink(doc.id) });
     }
-    for (const announcement of announcements) result.push({ id: "system:" + announcement.id, title: announcement.title });
+    for (const { id, title } of announcements) {
+      if (id === ankAnnouncementId && !hasAnkNotice) continue;
+      result.push({ id: "system:" + id, title, ...(id === ankAnnouncementId ? ankAnnouncement : {}) });
+    }
     const seen = new Set(reads.map(item => item.notification_id));
     return result.map(item => ({ ...item, read: seen.has(item.id) }));
   }

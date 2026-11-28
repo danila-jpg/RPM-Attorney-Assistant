@@ -306,11 +306,16 @@ export default function registerCustomerAuth(app, pool) {
     }
   });
 
-  const limitLogin = requestLimit(20, 15 * 60_000);
+  const limitLogin = requestLimit(20, 15 * 60_000, { refundOnSuccess: true });
+  const limitAccount = requestLimit(15, 15 * 60_000, {
+    identify: req => typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : "",
+    refundOnSuccess: true
+  });
+
   const requireJson = (req, res, next) => req.is("application/json")
     ? next() : res.status(415).json({ error: "Ожидается запрос в формате JSON." });
 
-  app.post("/api/admin/login", limitLogin, requireJson, async (req, res) => {
+  app.post("/api/admin/login", limitLogin, requireJson, limitAccount, async (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
 
@@ -345,7 +350,7 @@ export default function registerCustomerAuth(app, pool) {
     return res.status(500).json({ success: false, error: "Ошибка входа администратора." });
   }
 });
-app.post("/api/customer/login", limitLogin, requireJson, async (req, res) => {
+app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (req, res) => {
     const username = String(req.body?.username || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
 
@@ -654,7 +659,7 @@ app.post("/api/customer/login", limitLogin, requireJson, async (req, res) => {
       req.session.destroy(() => {});
       res.clearCookie("rpm.sid", {
         httpOnly: true,
-        secure: "auto",
+        secure: req.secure,
         sameSite: "lax"
       });
       res.clearCookie("rpm.device", {
@@ -695,7 +700,7 @@ app.post("/api/customer/login", limitLogin, requireJson, async (req, res) => {
       req.session.destroy(() => {});
       res.clearCookie("rpm.sid", {
         httpOnly: true,
-        secure: "auto",
+        secure: req.secure,
         sameSite: "lax"
       });
       res.clearCookie("rpm.device", {
@@ -780,7 +785,7 @@ app.post("/api/customer/login", limitLogin, requireJson, async (req, res) => {
     }
   });
 
-  app.post("/api/customer/password", requestLimit(12, 15 * 60_000, req => String(req.session?.userId ?? req.ip)), requireJson, async (req, res) => {
+  app.post("/api/customer/password", requestLimit(12, 15 * 60_000, { identify: req => String(req.session?.userId ?? req.ip), refundOnSuccess: true }), requireJson, async (req, res) => {
     try {
       if (!(await checkCustomerDevice(req, res))) return;
       const currentPassword = String(req.body?.current_password || "");

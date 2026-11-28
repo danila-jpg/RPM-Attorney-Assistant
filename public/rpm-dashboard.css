@@ -21,6 +21,8 @@
 .rpm-topbar-actions { flex: none; }
 .rpm-icon-button,.rpm-command { color: var(--text); background: var(--field); border: 1px solid var(--border); border-radius: var(--rpm-radius); min-height: 40px; padding: 8px; cursor: pointer; }
 .rpm-icon-button { display: grid; place-items: center; min-width: 40px; }
+#workspaceNotifications { position: relative; }
+#workspaceNotifications[data-unread]::after { content: ""; position: absolute; inset: 5px 5px auto auto; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); border: 1px solid var(--field); }
 .rpm-icon-button:hover,.rpm-command:hover { background: var(--panel2); }
 .rpm-command kbd { font: inherit; font-size: .75rem; color: var(--muted); padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px; }
 .rpm-ai { max-width: 160px; font-size: .75rem; }
