@@ -150,6 +150,26 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   }
   const login = (username, input, role = "admin") => send(`/api/${role}/login`, { method: "POST", body: { username, password: input } });
 
+  await t.test("public pages, account CSP and same-origin writes", async () => {
+    for (const url of ["/", "/privacy", "/agreement", "/terms", "/subscription", "/developer",
+      "/contacts", "/support", "/help", "/updates", "/app/", "/admin-login", "/favicon.ico",
+      "/site/logo.png", "/site/preview.png", "/help-images/analysis.png", "/help-images/reference.png"]) {
+      const response = await fetch(origin + url);
+      assert.equal(response.status, 200, url);
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff", url);
+      assert.equal(response.headers.get("www-authenticate"), null, url);
+    }
+    const signIn = await fetch(origin + "/app/");
+    assert.match(signIn.headers.get("content-security-policy"), /script-src 'self';/);
+    assert.match(await signIn.text(), /method="post" action="\/api\/customer\/login"/);
+    assert.equal((await fetch(origin + "/api/customer/login", {
+      method: "POST", headers: { Origin: "https://example.test", "Content-Type": "application/json" }, body: "{}"
+    })).status, 403);
+    assert.equal((await fetch(origin + "/api/admin/login", {
+      method: "POST", body: new URLSearchParams({ username: "test" })
+    })).status, 415);
+  });
+
   const anonymous = await send("/admin");
   assert.equal(anonymous.status, 302);
   assert.equal(anonymous.location, "/admin-login");
@@ -640,7 +660,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       page.on("console", message => {
         if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) errors.push(message.text());
       });
-      await page.goto(origin);
+      await page.goto(origin + "/index.html");
       console.log("Live browser:", browser.version(), await page.evaluate(() => ({ ua: navigator.userAgent, speech: window.nativeSpeechAvailable })));
       await page.locator("#openSidebar").click();
       await page.locator("#sidebarLive").click();
@@ -695,7 +715,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         ["network", /Браузерный сервис распознавания не ответил/], ["no-speech", /Речь не обнаружена/],
         ["service-not-allowed", /Сервис распознавания недоступен/]
       ]) {
-        await page.goto(origin + "/?speech=" + mode + "#live");
+        await page.goto(origin + "/index.html?speech=" + mode + "#live");
         await page.locator("#liveMic").click();
         await page.getByText(message).waitFor();
         assert.equal(await page.locator("#liveText").isEditable(), true);
@@ -705,7 +725,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
           assert.equal(await page.evaluate(() => localStorage.getItem("rpm.live.engine")), "server");
         }
       }
-      await page.goto(origin + "/?speech=ok#live");
+      await page.goto(origin + "/index.html?speech=ok#live");
       await page.locator("#liveDialog[open]").waitFor();
       await page.locator("#liveSettingsOpen").click();
       assert.equal(await page.locator("#liveLanguage").inputValue(), "ru-RU");
@@ -747,7 +767,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.locator("#liveAnalyze").click();
       await page.locator("#liveAnswer dd").first().waitFor();
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) await page.screenshot({ path: ".workspace-test/live-compact.png" });
-      await page.goto(origin + "/?speech=server#live");
+      await page.goto(origin + "/index.html?speech=server#live");
       const requestsBefore = audioCalls;
       await page.locator("#liveSettingsOpen").click();
       await page.locator("#liveTest").click();
@@ -832,7 +852,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         return [body.fontFamily, body.backgroundColor, panel.backgroundColor, panel.borderRadius];
       });
       const cabinetStyles = await themeStyles();
-      await page.goto(origin + "/");
+      await page.goto(origin + "/index.html");
       await page.locator(".rpm-metrics .rpm-metric").last().waitFor();
       await page.evaluate(() => window.rpmNavigate("/?tab=analysis"));
       await page.locator("#caseDescription").fill("Проверка документов сотрудником CPD");

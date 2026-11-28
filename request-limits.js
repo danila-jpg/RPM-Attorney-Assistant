@@ -1,11 +1,11 @@
-export function requestLimit(limit, durationMs) {
+export function requestLimit(limit, durationMs, identify = req => req.userId ? "account:" + req.userId : "ip:" + req.ip) {
   const windows = new Map();
   return (req, res, next) => {
     const now = Date.now();
     if (windows.size >= 1000) {
       for (const [key, window] of windows) if (window.until <= now) windows.delete(key);
     }
-    const key = req.userId ? "account:" + req.userId : "ip:" + req.ip;
+    const key = identify(req);
     let window = windows.get(key);
     if (!window || window.until <= now) {
       if (!window && windows.size >= 10000) windows.delete(windows.keys().next().value);

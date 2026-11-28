@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.ico">
   <title>Вход администратора | RPM Attorney Assistant</title>
   <link rel="stylesheet" href="/rpm-base.css">
   <link rel="stylesheet" href="/rpm-auth.css">
@@ -16,7 +17,7 @@
   <div class="logo">RPM <span>ATTORNEY ASSISTANT</span></div>
   <h1>Вход администратора</h1>
   <section class="panel">
-    <form id="login">
+    <form id="login" method="post" action="/api/admin/login">
       <label>Имя пользователя<input name="username" autocomplete="username" required maxlength="32"></label>
       <label>Пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
       <button class="primary">Войти</button>

@@ -4,7 +4,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RPM Attorney Assistant — Личный кабинет</title>
+  <title>Вход в RPM Attorney Assistant</title>
+  <meta name="description" content="Вход и регистрация аккаунта RPM Attorney Assistant по приглашению.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Вход в RPM Attorney Assistant">
+  <meta property="og:description" content="Личный кабинет юридического помощника для RP.">
+  <meta property="og:url" content="https://rpm-attorney-assistant.onrender.com/app/">
+  <meta property="og:image" content="https://rpm-attorney-assistant.onrender.com/site/preview.png">
+  <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/rpm-base.css">
   <link rel="stylesheet" href="/subscription-plans.css">
 <link rel="stylesheet" href="/rpm-auth.css">
@@ -14,8 +21,9 @@
 </head>
 <body class="auth-page" data-appearance-cache>
   <main class="auth-card">
-    <div class="logo">RPM Attorney Assistant</div>
-    <div class="subtitle">Личный кабинет пользователя</div>
+    <a href="/">← Главная</a>
+    <h1 class="logo"><img src="/site/logo.png" width="40" height="40" alt=""> RPM Attorney Assistant</h1>
+    <p class="subtitle">Войдите в аккаунт RPM, чтобы открыть рабочую панель и управлять подпиской. Используйте логин и пароль, созданные для RPM Attorney Assistant.</p>
 
     <nav aria-label="Авторизация">
       <button class="nav-tab active" id="loginTab" type="button">Вход</button>
@@ -23,7 +31,7 @@
     </nav>
 
     <section class="panel">
-    <form id="loginForm">
+    <form id="loginForm" method="post" action="/api/customer/login" aria-describedby="message">
       <div class="field">
         <label for="loginUsername">Логин</label>
         <input id="loginUsername" name="username" required
@@ -37,7 +45,7 @@
       <button class="submit primary" type="submit">Войти</button>
     </form>
 
-    <form id="registerForm" hidden>
+    <form id="registerForm" method="post" action="/api/customer/register" aria-describedby="message" hidden>
       <div class="field">
         <label for="inviteCode">Одноразовый код приглашения</label>
         <input id="inviteCode" name="inviteCode" required
@@ -51,7 +59,7 @@
       <div class="field">
         <label for="rpNickname">RP-никнейм</label>
         <input id="rpNickname" name="rpNickname" required
-          autocomplete="off" maxlength="64">
+          autocomplete="nickname" maxlength="64">
       </div>
       <div class="field">
         <label for="registerPassword">Пароль (минимум 12 символов)</label>
@@ -67,90 +75,19 @@
       <button class="submit primary" type="submit">Создать аккаунт</button>
     </form>
 
-    <div class="message" id="message" role="status"></div>
+    <div class="message" id="message" role="alert"></div>
     <div class="hint">
       Регистрация доступна только по одноразовому приглашению,
       полученному после подтверждения оплаты администратором.
     </div>
   </section>
+  <p><a href="/privacy">Конфиденциальность</a> · <a href="/support">Поддержка</a></p>
   </main>
   <section class="panel subscription-catalog" aria-labelledby="catalogHeading">
     <h2 id="catalogHeading">Тарифы подписки</h2>
     <p>Все тарифы дают одинаковый доступ. Оплата игровой валютой RP подтверждается вручную.</p>
-    <div id="publicPlanCards">Загрузка тарифов…</div>
+    <div id="publicPlanCards" aria-live="polite">Загрузка тарифов…</div>
   </section>
-  <script type="module">
-    import { mountPlanCards } from "/subscription-plans.js";
-    const catalog = document.getElementById("publicPlanCards");
-    mountPlanCards(catalog).catch(error => { catalog.textContent = error.message; });
-  </script>
-
-  <script>
-    const loginTab = document.getElementById("loginTab");
-    const registerTab = document.getElementById("registerTab");
-    const loginForm = document.getElementById("loginForm");
-    const registerForm = document.getElementById("registerForm");
-    const message = document.getElementById("message");
-
-    function showMessage(text) {
-      message.textContent = text;
-      message.classList.add("visible");
-    }
-
-    function switchTab(register) {
-      loginForm.hidden = register;
-      registerForm.hidden = !register;
-      loginTab.classList.toggle("active", !register);
-      registerTab.classList.toggle("active", register);
-      message.classList.remove("visible");
-    }
-
-    loginTab.addEventListener("click", () => switchTab(false));
-    registerTab.addEventListener("click", () => switchTab(true));
-
-    async function sendForm(form, endpoint) {
-      const button = form.querySelector("button[type=submit]");
-      button.disabled = true;
-      message.classList.remove("visible");
-
-      const data = Object.fromEntries(new FormData(form).entries());
-
-      try {
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "same-origin",
-          body: JSON.stringify(data)
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-          throw new Error(result.error || "Не удалось выполнить запрос.");
-        }
-
-        if (result.success) {
-          window.location.href = "/app/account.html";
-          return;
-        }
-
-        showMessage("Сервер не подтвердил операцию.");
-      } catch (error) {
-        showMessage(error.message || "Ошибка подключения к серверу.");
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    loginForm.addEventListener("submit", event => {
-      event.preventDefault();
-      sendForm(loginForm, "/api/customer/login");
-    });
-
-    registerForm.addEventListener("submit", event => {
-      event.preventDefault();
-      sendForm(registerForm, "/api/customer/register");
-    });
-  </script>
+  <script type="module" src="/app/sign-in.js"></script>
 </body>
 </html>

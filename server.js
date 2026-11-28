@@ -19,6 +19,7 @@ import { registerLiveAssistant } from "./live-assistant.js";
 import { registerHelp } from "./help-routes.js";
 import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement } from "./subscription-plans.js";
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
+import { registerPublicSite, browserSecurity } from "./public-site.js";
 import { requestLimit } from "./request-limits.js";
 
 dotenv.config();
@@ -219,6 +220,8 @@ async function getOrCreateBasicAuthUserId(username, password) {
   }
 }
 
+const limitBasicFailures = requestLimit(20, 15 * 60_000);
+
 async function requireAuth(req, res, next) {
   // Администраторская сессия: роль и устройство перепроверяются в БД.
   if (req.session?.userId && req.session?.deviceId) {
@@ -360,9 +363,7 @@ async function requireAuth(req, res, next) {
     !safeCompare(username, APP_USER) ||
     !safeCompare(password, APP_PASSWORD)
   ) {
-    return res.status(401).send(
-      "Invalid username or password."
-    );
+    return limitBasicFailures(req, res, () => res.status(401).send("Invalid username or password."));
   }
 
   try {
@@ -390,6 +391,9 @@ if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 64) {
 }
 
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use(browserSecurity);
+registerPublicSite(app, __dirname);
 
 app.use(express.json({ limit: "5mb" }));
 
@@ -406,7 +410,7 @@ app.use(session({
   proxy: true,
   cookie: {
     httpOnly: true,
-    secure: "auto",
+    secure: process.env.RENDER === "true" ? true : "auto",
     sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000
   }
@@ -422,10 +426,6 @@ for (const name of ["password-visibility.js", "password-visibility.css", "rpm-ba
   app.get(`/${name}`, (req, res) => res.sendFile(path.join(__dirname, "public", name)));
 }
 
-app.use("/api/health", (req, res, next) => {
-  if (process.env.RENDER_GIT_COMMIT) res.set("X-RPM-Revision", process.env.RENDER_GIT_COMMIT);
-  next();
-});
 app.use(requireAuth);
 
 function requireAdmin(req, res, next) {

@@ -306,7 +306,11 @@ export default function registerCustomerAuth(app, pool) {
     }
   });
 
-  app.post("/api/admin/login", async (req, res) => {
+  const limitLogin = requestLimit(20, 15 * 60_000);
+  const requireJson = (req, res, next) => req.is("application/json")
+    ? next() : res.status(415).json({ error: "Ожидается запрос в формате JSON." });
+
+  app.post("/api/admin/login", limitLogin, requireJson, async (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
 
@@ -341,7 +345,7 @@ export default function registerCustomerAuth(app, pool) {
     return res.status(500).json({ success: false, error: "Ошибка входа администратора." });
   }
 });
-app.post("/api/customer/login", async (req, res) => {
+app.post("/api/customer/login", limitLogin, requireJson, async (req, res) => {
     const username = String(req.body?.username || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
 
@@ -776,7 +780,7 @@ app.post("/api/customer/login", async (req, res) => {
     }
   });
 
-  app.post("/api/customer/password", async (req, res) => {
+  app.post("/api/customer/password", requestLimit(12, 15 * 60_000, req => String(req.session?.userId ?? req.ip)), requireJson, async (req, res) => {
     try {
       if (!(await checkCustomerDevice(req, res))) return;
       const currentPassword = String(req.body?.current_password || "");
@@ -785,11 +789,20 @@ app.post("/api/customer/login", async (req, res) => {
         return res.status(400).json({ success:false,error:"Новый пароль должен содержать от 12 символов (до 72 байт)." });
       }
       const user = await pool.query("SELECT password_hash FROM rpm_users WHERE id=$1",[req.session.userId]);
-      if (!user.rowCount || !(await bcrypt.compare(currentPassword,user.rows[0].password_hash))) {
+      if (!currentPassword || Buffer.byteLength(currentPassword, "utf8") > 72 ||
+          !user.rowCount || !(await bcrypt.compare(currentPassword, user.rows[0].password_hash))) {
         return res.status(400).json({ success:false,error:"Текущий пароль указан неверно." });
       }
       const hash = await bcrypt.hash(newPassword,12);
-      await pool.query("UPDATE rpm_users SET password_hash=$1 WHERE id=$2",[hash,req.session.userId]);
+      const updated = await pool.query(
+        `WITH changed AS (
+           UPDATE rpm_users SET password_hash = $1 WHERE id = $2 AND password_hash = $3 RETURNING id
+         ), ended AS (
+           DELETE FROM rpm_sessions WHERE sid <> $4 AND sess->>'userId' IN (SELECT id::text FROM changed)
+         ) SELECT id FROM changed`,
+        [hash, req.session.userId, user.rows[0].password_hash, req.sessionID]
+      );
+      if (!updated.rowCount) return res.status(409).json({ success: false, error: "Пароль уже изменён. Попробуйте снова." });
       res.json({ success:true,message:"Пароль изменён." });
     } catch (error) {
       console.error("Customer password update error:",error);
