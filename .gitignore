@@ -28,6 +28,7 @@ private/*
 !private/admin.html
 !private/library.html
 !private/training.html
+!private/admin-device-recovery.html
 .workspace-test/
 *.backup*
 *.backup.*

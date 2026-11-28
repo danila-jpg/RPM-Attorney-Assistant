@@ -153,13 +153,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
 
   await t.test("public pages, account CSP and same-origin writes", async () => {
     for (const url of ["/", "/privacy", "/agreement", "/terms", "/subscription", "/developer",
-      "/contacts", "/support", "/help", "/updates", "/app/", "/admin-login", "/favicon.ico",
+      "/contacts", "/support", "/help", "/updates", "/app/", "/admin-login", "/admin-device-recovery", "/favicon.ico",
       "/site/logo.png", "/site/preview.png", "/help-images/analysis.png", "/help-images/reference.png"]) {
       const response = await fetch(origin + url);
       assert.equal(response.status, 200, url);
       assert.equal(response.headers.get("x-content-type-options"), "nosniff", url);
       assert.equal(response.headers.get("www-authenticate"), null, url);
     }
+    const recoveryPage = await fetch(origin + "/admin-device-recovery");
+    assert.match(recoveryPage.headers.get("cache-control"), /no-store/);
+    assert.match(await recoveryPage.text(), /autocomplete="current-password"/);
     const root = await fetch(origin);
     const landing = await root.text();
     assert.match(landing, /property="og:image" content="https:\/\/rpm-attorney-assistant\.onrender\.com\/site\/preview\.png"/);
@@ -262,6 +265,40 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/owner", { cookie: owner.cookie })).status, 200);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie: owner.cookie, body: customerAppearance })).status, 200);
   assert.equal((await send("/api/panel/profile", { cookie: owner.cookie })).data.profile.theme, "ivory");
+
+  await query(`INSERT INTO rpm_users (username,password_hash,status,role,rp_nickname)
+    SELECT 'workspace-recovery',password_hash,'active','admin','Recovery test'
+    FROM rpm_users WHERE username='workspace-staff'`);
+  const recoveryUserId = (await query("SELECT id FROM rpm_users WHERE username='workspace-recovery'")).rows[0].id;
+  const recoveryLogin = await login("workspace-recovery", password);
+  assert.equal(recoveryLogin.status, 200);
+  const extraDevice = await query(`INSERT INTO rpm_devices(user_id,device_token_hash,device_name)
+    VALUES ($1,$2,'Recovery test second device') RETURNING id`, [recoveryUserId, "f".repeat(64)]);
+  await query("INSERT INTO rpm_sessions(sid,sess,expire) VALUES ($1,$2::json,now()+interval '1 day')",
+    ["workspace-recovery-other-session", JSON.stringify({ userId: recoveryUserId, deviceId: String(extraDevice.rows[0].id) })]);
+  const recoveryState = async () => ({
+    devices: (await query("SELECT count(*)::int AS count FROM rpm_devices WHERE user_id=$1 AND revoked_at IS NULL", [recoveryUserId])).rows[0].count,
+    sessions: (await query("SELECT count(*)::int AS count FROM rpm_sessions WHERE sess->>'userId'=$1", [String(recoveryUserId)])).rows[0].count
+  });
+  assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
+  const recover = (body, headers = []) => send("/api/admin/device-recovery", {
+    method: "POST", body, headers: [["Origin", origin], ...headers]
+  });
+  const proof = { username: "workspace-recovery", password, confirmation: "revoke-my-devices" };
+  assert.equal((await recover({ ...proof, password: "wrong-password" })).status, 401);
+  assert.equal((await recoveryState()).devices, 2);
+  assert.equal((await recover({ ...proof, confirmation: "" })).status, 400);
+  assert.equal((await recover(proof, [["Sec-Fetch-Site", "cross-site"]])).status, 403);
+  assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
+  const recovered = await recover(proof);
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  assert.deepEqual(recovered.data, { success: true, revokedDevices: 2, endedSessions: 2 });
+  assert.deepEqual(await recoveryState(), { devices: 0, sessions: 0 });
+  assert.equal((await send("/api/admin/self", { cookie })).status, 200, "recovery leaves other admin accounts untouched");
+  const recoveryAgain = await login("workspace-recovery", password);
+  assert.equal(recoveryAgain.status, 200);
+  assert.deepEqual(await recoveryState(), { devices: 1, sessions: 1 });
+
   assert.equal((await send("/api/customer/profile", { method: "PUT", cookie: customer.cookie, body: {
     username: "workspace-customer", display_name: "Новое имя", rp_nickname: "Покупатель"
   } })).status, 200);

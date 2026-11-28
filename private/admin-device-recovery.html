@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.ico">
+  <title>Восстановление доступа | RPM Attorney Assistant</title>
+  <link rel="stylesheet" href="/rpm-base.css">
+  <link rel="stylesheet" href="/rpm-auth.css">
+  <script defer src="/admin-device-recovery.js"></script>
+</head>
+<body class="auth-page">
+<main class="auth-card">
+  <a href="/" class="brand">RPM <span>ATTORNEY ASSISTANT</span></a>
+  <h1>Восстановление доступа</h1>
+  <section class="panel">
+    <p>Введите логин администратора и текущий пароль. После проверки будут отозваны только устройства и сессии этого аккаунта. Пароль и права аккаунта не изменятся.</p>
+    <form id="recovery" autocomplete="on">
+      <label>Логин<input name="username" autocomplete="username" required maxlength="32" value="quantummuse11"></label>
+      <label>Текущий пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
+      <label class="check-row"><input name="confirm" type="checkbox" required> Я подтверждаю отзыв всех устройств и завершение всех сессий аккаунта.</label>
+      <button class="primary" type="submit">Подтвердить и восстановить доступ</button>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+  <a href="/admin-login">Вернуться ко входу администратора</a>
+</main>
+</body>
+</html>

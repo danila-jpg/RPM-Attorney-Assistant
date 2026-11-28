@@ -416,7 +416,10 @@ registerSubscriptionCatalog(app, pool);
 app.use("/app", express.static(path.join(__dirname, "customer")));
 
 app.get("/admin-login", (req, res) => res.sendFile(path.join(__dirname, "private", "admin-login.html")));
-for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "subscription-plans.js", "subscription-plans.css"]) {
+app.get("/admin-device-recovery", (req, res) => {
+  res.set("Cache-Control", "no-store").sendFile(path.join(__dirname, "private", "admin-device-recovery.html"));
+});
+for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css"]) {
   app.get(`/${name}`, (req, res) => res.sendFile(path.join(__dirname, "public", name)));
 }
 

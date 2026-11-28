@@ -293,9 +293,87 @@ export default function registerCustomerAuth(app, pool) {
     identify: req => typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : "",
     refundOnSuccess: true
   });
+  const limitDeviceRecoveryIp = requestLimit(pool, "admin:device-recovery:ip", 10, 15 * 60_000);
+  const limitDeviceRecoveryAccount = requestLimit(pool, "admin:device-recovery:account", 5, 15 * 60_000, {
+    identify: req => typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase().slice(0, 64) : ""
+  });
+  const dummyPasswordHash = bcrypt.hash("rpm-invalid-account-password", 12);
 
   const requireJson = (req, res, next) => req.is("application/json")
     ? next() : res.status(415).json({ error: "Ожидается запрос в формате JSON." });
+
+  app.post("/api/admin/device-recovery", limitDeviceRecoveryIp, requireJson, limitDeviceRecoveryAccount, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const expectedOrigin = `${req.protocol}://${req.get("host")}`;
+    if (req.get("Origin") !== expectedOrigin || req.get("Sec-Fetch-Site") === "cross-site") {
+      return res.status(403).json({ error: "Запрос должен быть отправлен с сайта RPM Attorney Assistant." });
+    }
+
+    const username = String(req.body?.username || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username) || !password || Buffer.byteLength(password, "utf8") > 72) {
+      return res.status(401).json({ error: "Не удалось подтвердить аккаунт. Проверьте логин и пароль." });
+    }
+    if (req.body?.confirmation !== "revoke-my-devices") {
+      return res.status(400).json({ error: "Подтвердите отзыв устройств и завершение всех сессий этого аккаунта." });
+    }
+
+    const candidate = (await pool.query(
+      `SELECT id, password_hash FROM rpm_users
+       WHERE LOWER(username)=$1 AND role='admin' AND status='active' LIMIT 1`,
+      [username]
+    )).rows[0];
+    const passwordMatches = await bcrypt.compare(password, candidate?.password_hash || await dummyPasswordHash);
+    if (!candidate || !passwordMatches) {
+      return res.status(401).json({ error: "Не удалось подтвердить аккаунт. Проверьте логин и пароль." });
+    }
+
+    let db;
+    try {
+      db = await pool.connect();
+      await db.query("BEGIN");
+      await db.query("SELECT pg_advisory_xact_lock($1::bigint)", [candidate.id]);
+      const current = await db.query(
+        `SELECT password_hash FROM rpm_users
+         WHERE id=$1 AND role='admin' AND status='active' FOR UPDATE`,
+        [candidate.id]
+      );
+      if (!current.rowCount || current.rows[0].password_hash !== candidate.password_hash) {
+        await db.query("ROLLBACK");
+        return res.status(409).json({ error: "Данные аккаунта изменились. Повторите подтверждение." });
+      }
+
+      const devices = await db.query(
+        `UPDATE rpm_devices SET revoked_at=now()
+         WHERE user_id=$1 AND revoked_at IS NULL RETURNING id`,
+        [candidate.id]
+      );
+      const sessions = await db.query(
+        "DELETE FROM rpm_sessions WHERE sess->>'userId'=$1::bigint::text RETURNING sid",
+        [candidate.id]
+      );
+      await db.query(
+        `INSERT INTO rpm_admin_activity (user_id, action, result)
+         VALUES ($1, 'Device recovery', 'Completed')`,
+        [candidate.id]
+      );
+      await db.query("COMMIT");
+      const cookieOptions = { httpOnly: true, secure: req.secure, sameSite: "lax", path: "/" };
+      res.clearCookie("rpm.sid", cookieOptions);
+      res.clearCookie("rpm.device", cookieOptions);
+      res.set("Cache-Control", "no-store").json({
+        success: true,
+        revokedDevices: devices.rowCount,
+        endedSessions: sessions.rowCount
+      });
+    } catch (error) {
+      await db?.query("ROLLBACK").catch(() => {});
+      console.error("Administrator device recovery:", error.code || error.name);
+      res.status(500).json({ error: "Не удалось восстановить доступ. Повторите попытку позже." });
+    } finally {
+      db?.release();
+    }
+  });
 
   app.post("/api/admin/login", limitLogin, requireJson, limitAccount, async (req, res) => {
   const username = String(req.body?.username || "").trim().toLowerCase();
