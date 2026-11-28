@@ -1,7 +1,8 @@
 .government-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .8rem; }
 .government-grid .panel { margin: 0; min-width: 0; }
 .government-grid h2, .government-grid h3 { margin-block-start: 0; }
-.government-grid a { color: var(--link); }
+.government-grid a { color: var(--accent); }
+#governmentNavigation [aria-current="page"] { color: var(--accent); font-weight: 700; }
 .government-tools { display: grid; gap: .65rem; }
 .government-tools textarea { width: 100%; min-height: 9rem; }
 .government-tools label:has(input[type="checkbox"]) { display: flex; gap: .5rem; align-items: center; }

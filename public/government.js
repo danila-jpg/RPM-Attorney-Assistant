@@ -36,6 +36,7 @@ const panel = title => {
 };
 function field(parent, caption, control) {
   const label = node("label", caption);
+  control.setAttribute("aria-label", caption);
   label.append(control);
   parent.append(label);
   return control;
