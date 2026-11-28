@@ -255,6 +255,24 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   } finally {
     await db.exec("ALTER TABLE rpm_admin_activity_fixture RENAME TO rpm_admin_activity");
   }
+  await t.test("the ANK announcement appears once and read state belongs to each account", async () => {
+    const path = "/api/workspace/notifications";
+    const id = "system:7c14d063-15c7-458a-b81c-4a6b3a32b538";
+    const notices = async auth => (await send(path, { cookie: auth })).data.filter(item => item.id === id);
+    const [notice] = await notices(cookie);
+    assert.equal(notice.read, false);
+    assert.equal(notice.paragraphs.length, 4);
+    assert.deepEqual(notice.actions.map(action => action.href), [
+      "/charters?doc=supervision", "/charters?view=history&doc=supervision#documentHistory"
+    ]);
+    for (let i = 0; i < 2; i++) {
+      assert.equal((await send(path + "/read", { cookie, method: "POST", body: { id } })).status, 200);
+    }
+    assert.deepEqual((await notices(cookie)).map(item => item.read), [true]);
+    assert.deepEqual((await notices(customerAgain.cookie)).map(item => item.read), [false]);
+    const { rows } = await query("SELECT count(*)::int AS count FROM rpm_workspace_announcements WHERE id=$1", [id.slice(7)]);
+    assert.equal(rows[0].count, 1);
+  });
   const library = await send("/api/laws", { cookie });
   assert.equal(library.status, 200);
   assert.equal(library.data.articleIndex.epk.length, 51);
@@ -263,7 +281,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     body: { documents: library.data.documents.filter(doc => doc.id !== "epk") } });
   assert.equal(removedEpk.status, 400);
   const epkSearch = await send("/api/laws/search?" + new URLSearchParams({ q: "ЕПК, глава III, статья 3, пункт 3.4" }), { cookie });
-  assert.equal(epkSearch.data.totalArticles, 508);
+  assert.equal(epkSearch.data.totalArticles, 516);
   assert.equal(epkSearch.data.exact.matches[0]?.documentId, "epk");
   assert.ok(epkSearch.data.results.some(article => article.documentId === "epk" && article.anchor));
   const exact = await send("/api/documents/resolve?q=" + encodeURIComponent("ЕПК, глава III, статья 3, пункт 3.4"), { cookie });
@@ -587,6 +605,42 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_licenses WHERE order_id=$1", [expiredOrder.data.order.id])).rows[0].count, 0);
   });
 
+  await t.test("ANK is current across search, model modes, Live and training", async () => {
+    const q = "АНК, глава VI, статья 2, пункт 2.1";
+    const search = await send("/api/laws/search?" + new URLSearchParams({ q }), { cookie });
+    assert.match(search.data.exact.matches[0].reference, /2026-11-27/);
+    const docs = await send("/api/documents/supervision", { cookie });
+    assert.equal(docs.status, 200);
+    assert.equal(docs.data.history[0].revision, "2026-10-09");
+    const revisions = await send("/api/law-revisions?" + new URLSearchParams({
+      before: "supervision-archive-2026-10-09", after: "supervision"
+    }), { cookie });
+    assert.equal(revisions.status, 200);
+    assert.ok(revisions.data.changes.some(change => change.status === "added"));
+    const training = await send("/api/training/attempts", { method: "POST", cookie,
+      body: { mode: "cards", size: 5, documentIds: ["supervision"] } });
+    assert.equal(training.status, 200);
+    assert.equal(training.data.questions.length, 5);
+    assert.ok(training.data.questions.every(question => question.reference.includes("2026-11-27")));
+    await query("DELETE FROM rpm_training_attempts WHERE id=$1", [training.data.id]);
+    for (const mode of ["analyze", "police_check", "reference", "questions", "evaluate_answer", "followup"]) {
+      const result = await send("/api/attorney-assist", { method: "POST", cookie,
+        body: { mode, caseData: { description: q } } });
+      assert.equal(result.status, 200, mode);
+      assert.match(modelContext, /редакция 2026-11-27/u, mode);
+      assert.match(modelContext, /пункт 1.4/u, mode);
+      assert.doesNotMatch(modelContext, /редакция 2026-10-09/u, mode);
+    }
+    for (const detail of ["instant", "brief", "full"]) {
+      const result = await send("/api/live/analyze", { method: "POST", cookie,
+        body: { mode: "live_quick_analysis", detail, entries: [{ kind: "Факт", text: q }] } });
+      assert.equal(result.status, 200, detail);
+      const first = JSON.parse(modelContext).sources[0];
+      assert.match(first.reference, /2026-11-27/u);
+      assert.ok(first.interpretationNotes.length);
+      assert.doesNotMatch(modelContext, /2026-10-09/u);
+    }
+  });
   await t.test("Live Assistant in a mobile viewport with speech stubs and real HTTP", { skip: !process.env.WORKSPACE_TEST_BROWSER }, async () => {
     const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
     const browser = await chromium.launch({ executablePath: process.env.WORKSPACE_TEST_BROWSER, headless: true });
@@ -842,6 +896,12 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         const panel = getComputedStyle(document.querySelector(".panel"));
         return [body.fontFamily, body.backgroundColor, panel.backgroundColor, panel.borderRadius];
       });
+      const bell = page.locator("#workspaceNotifications");
+      await bell.click();
+      await page.getByText("Обновление законодательства — АНК", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Ознакомиться с кодексом" }).getAttribute("href"), "/charters?doc=supervision");
+      assert.equal(await page.getByRole("link", { name: "Посмотреть изменения" }).getAttribute("href"), "/charters?view=history&doc=supervision#documentHistory");
+      await page.keyboard.press("Escape");
       const cabinetStyles = await themeStyles();
       await page.goto(origin + "/");
       await page.locator(".rpm-metrics .rpm-metric").last().waitFor();
@@ -850,7 +910,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await epk.waitFor();
       assert.equal(await page.locator("#lawsList > details").count(), 14);
       assert.equal(await epk.locator(".article").count(), 51);
-      assert.match(await page.locator("#lawStats").textContent(), /508/);
+      assert.match(await page.locator("#lawStats").textContent(), /516/);
       await page.evaluate(() => window.rpmNavigate("/?tab=analysis"));
       await page.locator("#caseDescription").fill("Проверка документов сотрудником CPD");
       await page.locator("#structuredMode").selectOption("evidence");

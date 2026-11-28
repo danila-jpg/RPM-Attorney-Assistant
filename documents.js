@@ -121,8 +121,8 @@ export function citation(doc, entry) {
 }
 
 export function resolveNorm(documents, query) {
-  const aliases = { epk: ["епк", "единый процессуальный кодекс"], uk: ["ук"], ak: ["ак"], "charter-cpd": ["устав cpd", "устав цпд"] };
-  const normalized = String(query).normalize("NFKC").toLowerCase().replaceAll("ё", "е");
+  const aliases = { epk: ["епк", "единый процессуальный кодекс"], supervision: ["анк", "административно-надзорный кодекс"], uk: ["ук"], ak: ["ак"], "charter-cpd": ["устав cpd", "устав цпд"] };
+  const normalized = String(query).normalize("NFKC").toLowerCase().replaceAll("ё", "е").replace(/[‐‑–—]/gu, "-");
   const prefix = normalized.split(/,|\s+(?:глава|раздел|статья|пункт|подпункт|примечание|редакция)\s/u)[0].trim();
   const fields = {};
   for (const [label, key] of Object.entries({ глава: "chapter", раздел: "section", статья: "article", пункт: "point", подпункт: "subpoint", примечание: "note", редакция: "revision" })) {
@@ -136,7 +136,7 @@ export function resolveNorm(documents, query) {
   if (fields.revision && /^\d{2}\.\d{2}\.\d{4}$/.test(fields.revision)) {
     fields.revision = fields.revision.split(".").reverse().join("-");
   }
-  const docMatches = documents.filter(doc => [doc.id, doc.documentId, ...(aliases[doc.documentId || doc.id] || []), doc.name].some(name => name?.toLowerCase().replaceAll("ё", "е") === prefix)
+  const docMatches = documents.filter(doc => [doc.id, doc.documentId, ...(aliases[doc.documentId || doc.id] || []), doc.name].some(name => name?.toLowerCase().replaceAll("ё", "е").replace(/[‐‑–—]/gu, "-") === prefix)
     && (fields.revision ? doc.revision === fields.revision : doc.status !== "archived" || doc.id === prefix));
   const kind = ["note", "subpoint", "point", "article", "section", "chapter"].find(key => Object.hasOwn(fields, key));
   const matches = docMatches.flatMap(doc => documentEntries(doc)

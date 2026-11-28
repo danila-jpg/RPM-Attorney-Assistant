@@ -18,6 +18,9 @@ by_id = {doc.get("id"): i for i, doc in enumerate(documents)}
 added = 0
 updated = 0
 for doc in source.get("documents", []):
+    # The historical ANK snapshot must not become a second active code.
+    if doc.get("id") == "ank" and "supervision" in by_id:
+        continue
     if doc.get("id") in by_id:
         documents[by_id[doc["id"]]] = doc
         updated += 1
