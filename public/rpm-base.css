@@ -114,7 +114,6 @@
     nav .workspace-link{padding:10px 12px;color:inherit;text-decoration:none;border-radius:8px}
     nav .workspace-link:hover,nav .workspace-link:focus-visible{background:var(--panel)}
     :is(nav,.admin-nav) :is(button,.nav-tab){
-      white-space:nowrap;
       background:transparent;
       color:var(--muted);
       border:1px solid transparent;

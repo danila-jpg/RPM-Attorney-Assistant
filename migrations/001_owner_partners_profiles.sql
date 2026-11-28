@@ -1,6 +1,8 @@
 -- RPM Attorney Assistant: partner payouts, profile settings and themes.
 -- Run once in the Neon SQL Editor before deploying this application version.
 
+BEGIN;
+
 ALTER TABLE rpm_partners
   ADD COLUMN IF NOT EXISTS bank_account TEXT NOT NULL DEFAULT '';
 
@@ -38,3 +40,5 @@ CREATE TABLE IF NOT EXISTS rpm_owner_audit_logs (
 
 CREATE INDEX IF NOT EXISTS rpm_owner_audit_logs_created_idx
   ON rpm_owner_audit_logs (created_at DESC);
+
+COMMIT;

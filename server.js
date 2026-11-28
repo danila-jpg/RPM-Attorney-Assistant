@@ -36,7 +36,6 @@ const PORT = process.env.PORT || 3000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const LAWS_FILE = path.join(__dirname, "laws.json");
-const CASES_FILE = path.join(__dirname, "cases.json");
 
 async function sendWorkspace(req, res) {
   const [shell, library, training, admin] = await Promise.all([
@@ -74,7 +73,7 @@ async function getCasesFromDB(userId, db = pool) {
   }
 
   const result = await db.query(
-    `SELECT id, title, data, updated_at
+    `SELECT id, title, data, updated_at, crm_client_id, crm_details, crm_opened_at
      FROM rpm_cases
      WHERE user_id = $1
      ORDER BY updated_at DESC`,
@@ -85,7 +84,9 @@ async function getCasesFromDB(userId, db = pool) {
     id: row.id,
     title: row.title,
     data: row.data,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    ...(row.crm_client_id || row.crm_opened_at ? { crmClientId: row.crm_client_id } : {}),
+    ...(row.crm_opened_at ? { crmDetails: row.crm_details, crmOpenedAt: row.crm_opened_at } : {})
   }));
 }
 
@@ -1437,82 +1438,6 @@ async function writeJson(file, data) {
       "utf8"
   );
 }
-
-const BACKUP_DIR = path.join(__dirname, "backups");
-const MAX_CASE_BACKUPS = 30;
-
-async function backupCases(){
-  try {
-    await fs.mkdir(BACKUP_DIR, { recursive: true });
-
-    let currentData;
-
-    try {
-      currentData = await fs.readFile(CASES_FILE, "utf8");
-    } catch(error) {
-      if(error.code === "ENOENT") {
-        currentData = "[]";
-      } else {
-        throw error;
-      }
-    }
-
-    const cases = JSON.parse(currentData);
-
-    const files = await fs.readdir(BACKUP_DIR);
-
-    // Удаляем пустые резервные копии
-    for(const name of files.filter(name => /^cases-.*\.json$/.test(name))) {
-      const filePath = path.join(BACKUP_DIR, name);
-
-      try {
-        const content = await fs.readFile(filePath, "utf8");
-        const parsed = JSON.parse(content);
-
-        if(!Array.isArray(parsed) || parsed.length === 0) {
-          await fs.unlink(filePath);
-        }
-      } catch(error) {
-        console.error("Backup cleanup error:", name, error.message);
-      }
-    }
-
-    // Не создаём копию, если дел нет
-    if(!Array.isArray(cases) || cases.length === 0) {
-      console.log("Backup skipped: no cases.");
-      return;
-    }
-
-    const timestamp = new Date()
-        .toISOString()
-        .replace(/[:.]/g, "-");
-
-    const backupPath = path.join(
-        BACKUP_DIR,
-        `cases-${timestamp}.json`
-    );
-
-    await fs.writeFile(backupPath, JSON.stringify(cases, null, 2), "utf8");
-
-    const updatedFiles = await fs.readdir(BACKUP_DIR);
-
-    const backups = updatedFiles
-        .filter(name => /^cases-.*\.json$/.test(name))
-        .sort()
-        .reverse();
-
-    for(const oldBackup of backups.slice(MAX_CASE_BACKUPS)) {
-      await fs.unlink(path.join(BACKUP_DIR, oldBackup));
-    }
-
-    console.log("Cases backup created:", backupPath);
-
-  } catch(error) {
-    console.error("Cases backup error:", error);
-    throw error;
-  }
-}
-
 
 // =====================================================
 // ПОЛУЧЕНИЕ ЗАКОНОВ
@@ -3268,7 +3193,7 @@ app.post("/api/case-backups/restore", async (req, res) => {
 
     await backupCasesDB(req.userId, db);
     await db.query(
-      "DELETE FROM rpm_cases WHERE user_id = $1",
+      "DELETE FROM rpm_cases WHERE user_id = $1 AND crm_client_id IS NULL AND crm_opened_at IS NULL",
       [req.userId]
     );
 
@@ -3277,17 +3202,29 @@ app.post("/api/case-backups/restore", async (req, res) => {
         throw new Error("В резервной копии найдено дело без ID.");
       }
 
-      await db.query(
-        `INSERT INTO rpm_cases (id, title, data, updated_at, user_id)
-         VALUES ($1, $2, $3::jsonb, $4, $5)`,
+      const restoredCase = await db.query(
+        `INSERT INTO rpm_cases (id, title, data, updated_at, user_id, crm_client_id, crm_details, crm_opened_at)
+         VALUES ($1, $2, $3::jsonb, $4, $5,
+           (SELECT id FROM rpm_crm_clients WHERE user_id=$5 AND id::text=$6),COALESCE($7::jsonb,'{}'),$8)
+         ON CONFLICT (id) DO UPDATE SET title=EXCLUDED.title,data=EXCLUDED.data,updated_at=EXCLUDED.updated_at,
+           crm_client_id=CASE WHEN $9::boolean THEN EXCLUDED.crm_client_id ELSE rpm_cases.crm_client_id END,
+           crm_details=COALESCE($7::jsonb,rpm_cases.crm_details),
+           crm_opened_at=COALESCE(EXCLUDED.crm_opened_at,rpm_cases.crm_opened_at)
+         WHERE rpm_cases.user_id=$5 RETURNING id`,
         [
           String(item.id),
           String(item.title || "Без названия").slice(0, 200),
           JSON.stringify(item.data && typeof item.data === "object" ? item.data : {}),
           item.updatedAt || new Date().toISOString(),
-          req.userId
+          req.userId,
+          typeof item.crmClientId === "string" ? item.crmClientId : null,
+          item.crmDetails && typeof item.crmDetails === "object" && !Array.isArray(item.crmDetails)
+            ? JSON.stringify(item.crmDetails) : null,
+          item.crmOpenedAt || null,
+          Object.hasOwn(item,"crmClientId")
         ]
       );
+      if (!restoredCase.rowCount) throw Object.assign(new Error("Номер дела занят другим аккаунтом."), { code: "23505" });
     }
 
     await db.query("COMMIT");

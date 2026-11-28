@@ -2,7 +2,7 @@ import { themes, defaultPreferences } from "../public/theme-catalog.js";
 import test from "node:test";
 import { legalSchema } from "../legal-engine.js";
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { migrateWorkspace } from "../workspace-migrations.js";
 import { once } from "node:events";
 import pg from "pg";
@@ -77,6 +77,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       release: failed => assert.equal(failed, false)
     })
   };
+  const ownerMigration = await readFile(new URL("../migrations/001_owner_partners_profiles.sql", import.meta.url), "utf8");
+  await db.exec(ownerMigration);
+  await db.exec(ownerMigration);
   await migrateWorkspace(migrationPool);
   await migrateWorkspace(migrationPool);
   assert.equal((await query("SELECT count(*)::int AS count FROM rpm_users")).rows[0].count, 4);
@@ -227,7 +230,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   await nextWorkspace.body.cancel();
   const clientsUrl = "/api/workspace/clients";
   assert.equal((await send(clientsUrl)).status, 401);
-  const clientData = { rp_name: "Клиент <em>CPD</em>", organization: "CPD", notes: "Приватная заметка" };
+  const clientData = { rp_name: "Клиент <em>CPD</em>", organization: "CPD", notes: "Приватная заметка",
+    position: "Адвокат", rp_passport: "RP-12", first_contact_on: "2026-11-27", category: "public_servant",
+    status: "active", tags: ["первое обращение", "первое обращение"] };
   const createdClient = await send(clientsUrl, { method: "POST", cookie, body: clientData });
   assert.equal(createdClient.status, 201);
   const clientUrl = `${clientsUrl}/${createdClient.data.client.id}`;
@@ -237,10 +242,110 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const foundClient = (await send(`${clientsUrl}?q=CPD&sort=name`, { cookie })).data.clients[0];
   assert.equal(foundClient.rp_name, clientData.rp_name);
   assert.equal(foundClient.notes, undefined);
-  assert.equal((await send(clientUrl, { cookie })).data.client.notes, clientData.notes);
+  assert.equal(foundClient.rp_passport, undefined);
+  const details = (await send(clientUrl, { cookie })).data;
+  assert.equal(details.client.notes, clientData.notes);
+  assert.equal(details.client.first_contact_on, clientData.first_contact_on);
+  assert.deepEqual(details.client.tags, ["первое обращение"]);
+  assert.deepEqual(details.history.map(event => event.action), ["created"]);
+  assert.equal((await send(clientUrl, { method: "PUT", cookie, body: { ...clientData, first_contact_on: "2026-02-30" } })).status, 400);
   assert.equal((await send(clientUrl, { method: "PUT", cookie, body: { ...clientData, archived: true } })).status, 200);
   assert.deepEqual((await send(clientsUrl, { cookie })).data.clients, []);
   assert.equal((await send(`${clientsUrl}?archived=true`, { cookie })).data.clients[0].id, createdClient.data.client.id);
+  assert.deepEqual((await send(clientUrl, { cookie })).data.history.map(event => event.action), ["archived", "created"]);
+  const practiceCasesUrl = "/api/workspace/practice/cases";
+  const caseBody = { title: "Практика: заседание", details: { stage: "new", category: "civil", priority: "high",
+    hearing: "2026-12-01", description: "Обстоятельства", grounds: "", evidence: "", notes: "", nextAction: "", outcome: "" } };
+  assert.equal((await send(practiceCasesUrl, { method: "POST", cookie: customer.cookie,
+    body: { ...caseBody, clientId: createdClient.data.client.id } })).status, 404);
+  const practiceCase = await send(practiceCasesUrl, { method: "POST", cookie, body: caseBody });
+  assert.equal(practiceCase.status, 201);
+  const stageUrl = `${practiceCasesUrl}/${practiceCase.data.id}/stage`;
+  assert.equal((await send(stageUrl, { method: "PATCH", cookie: customer.cookie, body: { stage: "completed" } })).status, 404);
+  const movedCase = await send(stageUrl, { method: "PATCH", cookie, body: { stage: "hearing" } });
+  assert.equal(movedCase.data.details.stage, "hearing");
+  assert.equal(movedCase.data.details.description, caseBody.details.description);
+  const financeUrl = "/api/workspace/practice/finance";
+  const financeClient = await send(clientsUrl, { method: "POST", cookie, body: { rp_name: "Финансовый клиент" } });
+  const createService = await send(financeUrl, { method: "POST", cookie, body: {
+    clientId: financeClient.data.client.id, title: "=1+1", kind: "consultation", price: "500000",
+    providedOn: "2026-11-27", dueOn: "2099-11-27"
+  } });
+  assert.equal(createService.status, 201);
+  const paymentUrl = `${financeUrl}/${createService.data.id}/payments`;
+  const firstPayment = { paymentId: "b384c7d6-f0fe-4519-afc0-65666aad9072", value: "200000" };
+  assert.equal((await send(paymentUrl, { method: "POST", cookie: customer.cookie, body: firstPayment })).status, 404);
+  assert.equal((await send(paymentUrl, { method: "POST", cookie, body: firstPayment })).status, 201);
+  assert.equal((await send(paymentUrl, { method: "POST", cookie, body: firstPayment })).status, 200);
+  let service = (await send(financeUrl, { cookie })).data[0];
+  assert.equal(service.balance, "300000");
+  assert.equal(service.status, "partial");
+  assert.equal(service.payments.length, 1);
+  const lastPayment = { paymentId: "aec329da-e20f-445b-be5b-9d5102c283ac", value: "300000" };
+  assert.equal((await send(paymentUrl, { method: "POST", cookie, body: { ...lastPayment, value: "300001" } })).status, 409);
+  assert.equal((await send(paymentUrl, { method: "POST", cookie, body: lastPayment })).status, 201);
+  service = (await send(financeUrl, { cookie })).data[0];
+  assert.equal(service.paid, "500000");
+  assert.equal(service.balance, "0");
+  assert.equal(service.status, "paid");
+  assert.equal((await send(`${financeUrl}/${createService.data.id}/cancel`, { method: "POST", cookie, body: {} })).status, 409);
+  const csvExport = await realFetch(origin + financeUrl + "/export", { headers: { Cookie: cookie } });
+  assert.match(await csvExport.text(), /'=1\+1/);
+  const practiceOverview = await send("/api/workspace/practice/overview", { cookie });
+  assert.equal(practiceOverview.data.metrics.income, "500000");
+  assert.equal(practiceOverview.data.metrics.unpaid, "0");
+  assert.equal((await send("/api/workspace/practice/overview", { cookie: customer.cookie })).data.metrics.income, "0");
+  const tasksUrl = "/api/workspace/practice/tasks";
+  const taskBody = { title: "Заседание из CRM", kind: "court", priority: "high", status: "open",
+    startsAt: new Date(Date.now() + 86400100).toISOString(), caseId: practiceCase.data.id };
+  assert.equal((await send(tasksUrl, { method: "POST", cookie: customer.cookie, body: taskBody })).status, 404);
+  const task = await send(tasksUrl, { method: "POST", cookie, body: taskBody });
+  assert.equal(task.status, 201);
+  const calendarTask = (await send("/api/workspace/events", { cookie })).data.find(item => item.id === task.data.id);
+  assert.equal(calendarTask.category, "court");
+  const notices = await send("/api/workspace/notifications", { cookie });
+  assert.equal(notices.data.filter(item => item.id === "event:" + task.data.id).length, 1);
+  assert.equal((await send(tasksUrl + "/" + task.data.id, { method: "PUT", cookie,
+    body: { ...taskBody, status: "done" } })).status, 200);
+  const updatedNotices = await send("/api/workspace/notifications", { cookie });
+  assert.equal(updatedNotices.data.filter(item => item.id === "event:" + task.data.id).length, 0);
+  const practiceLive = "/api/workspace/practice/live";
+  const liveBody = { sessionId: "950b9fb9-9484-4ef8-a5c7-95be95e60dec", caseId: practiceCase.data.id,
+    title: "Live CRM", analysis: "Проверенный анализ", transcript: "Подтверждённый текст" };
+  assert.equal((await send(practiceLive, { method: "POST", cookie: customer.cookie, body: liveBody })).status, 404);
+  assert.equal((await send(practiceLive, { method: "POST", cookie, body: liveBody })).status, 200);
+  assert.equal((await send(practiceLive, { method: "POST", cookie, body: liveBody })).status, 200);
+  const practiceMaterials = await send(practiceCasesUrl + "/" + practiceCase.data.id, { cookie });
+  assert.deepEqual(Object.keys(practiceMaterials.data.details.liveMaterials), [liveBody.sessionId]);
+  assert.equal((await send(practiceCasesUrl + "/" + practiceCase.data.id, { cookie: customer.cookie })).status, 404);
+  const docsUrl = "/api/workspace/practice/documents";
+  const docBody = { title: "Ходатайство по делу", kind: "petition", caseId: practiceCase.data.id, body: "<b>Черновик</b>",
+    discordUrl: "https://discord.com/channels/123/456/789" };
+  assert.equal((await send(docsUrl, { method: "POST", cookie: customer.cookie, body: docBody })).status, 404);
+  assert.equal((await send(docsUrl, { method: "POST", cookie, body: { ...docBody, discordUrl: "javascript:alert(1)" } })).status, 400);
+  assert.equal((await send(docsUrl, { method: "POST", cookie, body: docBody })).status, 201);
+  assert.deepEqual((await send(docsUrl, { cookie: customer.cookie })).data, []);
+  const newLiveBody = { ...liveBody, sessionId: "b3d90caf-bae8-4c66-89f0-327d490dc462", caseId: "",
+    clientId: financeClient.data.client.id, transcript: "" };
+  assert.equal((await send(practiceLive, { method: "POST", cookie, body: newLiveBody })).status, 200);
+  assert.equal((await send(practiceLive, { method: "POST", cookie, body: newLiveBody })).status, 200);
+  const liveDraft = (await send(practiceCasesUrl + "/" + newLiveBody.sessionId, { cookie })).data;
+  assert.equal(liveDraft.client_id, newLiveBody.clientId);
+  assert.equal(liveDraft.details.liveMaterials[newLiveBody.sessionId].transcript, "");
+  const restoreClient = await send(clientsUrl, { method: "POST", cookie: customer.cookie, body: { rp_name: "Архив CRM" } });
+  const restoredPractice = await send(practiceCasesUrl, { method: "POST", cookie: customer.cookie,
+    body: { ...caseBody, clientId: restoreClient.data.client.id } });
+  assert.equal(restoredPractice.status, 201);
+  const { rows: [historicalBackup] } = await query(`INSERT INTO rpm_case_backups(user_id,cases)
+    SELECT id,$1::jsonb FROM rpm_users WHERE username='workspace-customer' RETURNING id`, [JSON.stringify([
+    { id: restoredPractice.data.id, title: "Старое название дела", data: { description: "Исторические материалы" } }
+  ])]);
+  assert.equal((await send("/api/case-backups/restore", { method: "POST", cookie: customer.cookie,
+    body: { filename: historicalBackup.id } })).status, 200);
+  const afterRestore = (await send(practiceCasesUrl + "/" + restoredPractice.data.id, { cookie: customer.cookie })).data;
+  assert.equal(afterRestore.title, "Старое название дела");
+  assert.equal(afterRestore.client_id, restoreClient.data.client.id);
+  assert.equal(afterRestore.details.priority, "high");
   const customerAppearance = { theme: "ivory", preferences: { ...defaultPreferences, text: "large" } };
   const patchCustomer = await send("/api/customer/profile", { method: "PATCH", cookie: customer.cookie, body: customerAppearance });
   assert.equal(patchCustomer.status, 200);
@@ -259,6 +364,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const usageUrl = "/api/workspace/practice/usage";
+  assert.equal((await send(usageUrl, { cookie: customer.cookie })).status, 403);
+  const practiceUsage = await send(usageUrl, { cookie: owner.cookie });
+  assert.equal(practiceUsage.status, 200);
+  assert.deepEqual(Object.keys(practiceUsage.data).sort(), ["cases","clients","documents","practices","services","tasks"]);
   assert.equal(owner.status, 200);
   assert.equal((await send("/owner", { cookie: owner.cookie })).status, 200);
   assert.equal((await send("/api/panel/permissions", { cookie: owner.cookie })).data.isOwner, true);
@@ -527,6 +637,15 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await send("/api/cases", { method: "POST", cookie: other.cookie, body: saved })).status, 409);
     assert.ok((await send("/api/cases", { cookie })).data.some(item => item.id === caseId));
     assert.ok(!(await send("/api/cases", { cookie: other.cookie })).data.some(item => item.id === caseId));
+    const practiceClient = await send(clientsUrl, { method: "POST", cookie, body: { rp_name: "Клиент Live" } });
+    const practiceClientUrl = `${clientsUrl}/${practiceClient.data.client.id}`;
+    const link = { method: "PUT", body: { caseId } };
+    assert.equal((await send(practiceClientUrl + "/case", { ...link, cookie: other.cookie })).status, 404);
+    assert.equal((await send(practiceClientUrl + "/case", { ...link, cookie })).status, 200);
+    assert.equal((await send(practiceClientUrl + "/case", { ...link, cookie })).status, 200);
+    const practiceDetails = (await send(practiceClientUrl, { cookie })).data;
+    assert.deepEqual(practiceDetails.cases, [{ id: caseId, title: saved.title }]);
+    assert.deepEqual(practiceDetails.history.map(event => event.action), ["case_linked", "created"]);
     assert.equal((await send("/api/owner/live-metrics", { cookie })).status, 403);
     const metrics = await send("/api/owner/live-metrics", { cookie: owner.cookie });
     assert.equal(metrics.status, 200);
@@ -572,6 +691,19 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send(read, { method: "POST", cookie, body: { id: inbox[0].id } })).status, 404);
   assert.equal((await send(read, { method: "POST", cookie: customerAgain.cookie, body: { id: inbox[0].id } })).status, 200);
   assert.equal((await send("/api/workspace/notifications", { cookie: customerAgain.cookie })).data[0].read, true);
+  await t.test("CRM announcement is idempotent and limited to active buyers", async () => {
+    const publish = "/api/workspace/announcements/legal-crm";
+    const post = { method: "POST", body: {} };
+    assert.equal((await send(publish, { ...post, cookie: customerAgain.cookie })).status, 403);
+    assert.equal((await send(publish, { ...post, cookie: owner.cookie })).status, 201);
+    assert.equal((await send(publish, { ...post, cookie: owner.cookie })).status, 200);
+    const crmNotices = async session => (await send("/api/workspace/notifications", { cookie: session })).data
+      .filter(item => item.title === "Представляем RPM Legal CRM");
+    const buyerNotices = await crmNotices(customerAgain.cookie);
+    assert.equal(buyerNotices.length, 1);
+    assert.equal(buyerNotices[0].actions[0].href, "/?tab=clients&practice=overview");
+    assert.deepEqual(await crmNotices(other.cookie), []);
+  });
   const event = await send("/api/workspace/events", { method: "POST", cookie,
     body: { title: "Fixture court meeting", startsAt: new Date(Date.now() + 3600_000).toISOString() } });
   assert.equal(event.status, 201);
@@ -980,6 +1112,20 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
     const browser = await chromium.launch({ executablePath: process.env.WORKSPACE_TEST_BROWSER, headless: true });
     try {
+      const buyerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const buyerCookies = new Map(`${customerDeviceCookie}; ${customerAgain.cookie}`.split("; ").filter(Boolean).map(cookie => {
+        const split = cookie.indexOf("=");
+        return [cookie.slice(0,split),cookie.slice(split + 1)];
+      }));
+      await buyerContext.addCookies([...buyerCookies].map(([name,value]) => ({ url: origin,name,value })));
+      const buyerPage = await buyerContext.newPage();
+      await buyerPage.goto(origin + "/app/account.html");
+      await buyerPage.getByRole("link", { name: "Адвокатская практика", exact: true }).click();
+      await buyerPage.locator("#practiceOverviewMetrics").getByRole("heading", { name: "Доход за период" }).waitFor();
+      await buyerPage.locator("#practiceClientsTab").click();
+      await buyerPage.locator("#clientList").getByRole("heading", { name: "Архив CRM" }).waitFor();
+      assert.equal(await buyerPage.locator("#clientList").getByRole("heading", { name: "Финансовый клиент" }).count(), 0);
+      await buyerContext.close();
       const context = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();
       const errors = [];
@@ -1079,16 +1225,102 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.evaluate(() => window.rpmNavigate("/?tab=clients"));
       await page.getByRole("button", { name: "Добавить клиента" }).click();
       await page.locator("#clientEditor [name=rp_name]").fill("Клиент <em>браузерной проверки</em>");
+      await page.locator("#clientEditor [name=category]").selectOption("regular");
+      await page.locator("#clientEditor [name=first_contact_on]").fill("2026-11-27");
+      await page.locator("#clientEditor [name=tags]").fill("консультация, договор");
       await page.getByRole("button", { name: "Сохранить клиента" }).click();
       await page.locator("#clientList").getByRole("heading", { name: "Клиент <em>браузерной проверки</em>" }).waitFor();
       assert.equal(await page.locator("#clientList em").count(), 0);
+      await page.locator("#crmClientHistory li").filter({ hasText: "Карточка создана" }).waitFor();
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "CRM @ 390");
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
+        await page.screenshot({ path: ".workspace-test/legal-crm-client-mobile.png", fullPage: true });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.screenshot({ path: ".workspace-test/legal-crm-client-desktop.png", fullPage: true });
+      }
+      await page.locator("#practiceOverviewTab").click();
+      await page.locator("#practiceOverviewMetrics").getByRole("heading", { name: "Доход за период" }).waitFor();
+      await page.locator("#practiceCasesTab").click();
+      await page.locator("#practiceCaseList").getByRole("heading", { name: caseBody.title }).waitFor();
+      const crmCaseCard = page.locator("#practiceCaseList article").filter({ has: page.getByRole("heading", { name: caseBody.title }) });
+      await crmCaseCard.getByRole("button", { name: "Открыть карточку" }).click();
+      await page.locator("#practiceCaseMaterials").getByText("Результат Live-сессии").waitFor();
+      await page.route("**/api/attorney-assist", async route => {
+        assert.deepEqual(route.request().postDataJSON().caseData, { description: caseBody.details.description, evidence: "" });
+        await route.fulfill({ json: { summary: "Тестовый анализ CRM", establishedFacts: ["Обстоятельства"] } });
+      }, { times: 1 });
+      await page.locator("#practiceCaseAi input[type=checkbox]").check();
+      await page.locator("#practiceCaseAi").getByRole("button", { name: "Запустить анализ" }).click();
+      await page.locator("#practiceCaseAi").getByText("Тестовый анализ CRM").waitFor();
+      await page.locator("#practiceCloseCase").click();
+      await page.locator("#practiceToggleBoard").click();
+      const hearingColumn = page.locator("#practiceCaseList section").filter({ has: page.getByRole("heading", { name: "Ожидание заседания", exact: true }) });
+      await hearingColumn.getByRole("heading", { name: caseBody.title }).waitFor();
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await page.locator("#practiceCases").screenshot({ path: ".workspace-test/legal-crm-kanban.png" });
+      await page.locator("#practiceFinanceTab").click();
+      await page.locator("#practiceServiceList").getByRole("heading", { name: "=1+1", exact: true }).waitFor();
+      await page.locator("#practiceAnalyticsTab").click();
+      await page.locator("#practiceCharts").getByRole("heading", { name: "Доходы по категориям" }).waitFor();
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await page.locator("#practiceAnalytics").screenshot({ path: ".workspace-test/legal-crm-analytics.png" });
+      const crmThemes = await page.evaluate(async () => {
+        const { applyAppearance } = await import("/appearance.js");
+        const { themes } = await import("/theme-catalog.js");
+        const original = document.body.dataset.theme;
+        const tested = [];
+        for (const { id } of themes) {
+          applyAppearance({ theme: id });
+          const accent = getComputedStyle(document.querySelector("#practiceAnalyticsTab")).backgroundColor;
+          if (accent !== "rgba(0, 0, 0, 0)" && document.documentElement.scrollWidth <= innerWidth) tested.push(id);
+        }
+        applyAppearance({ theme: original });
+        return { tested: tested.length, total: themes.length };
+      });
+      assert.equal(crmThemes.tested, crmThemes.total);
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
+        await page.evaluate(async () => (await import("/appearance.js")).applyAppearance({ theme: "quantum-purple" }));
+        await page.screenshot({ path: ".workspace-test/legal-crm-quantum-purple.png", fullPage: true });
+        await page.evaluate(async () => (await import("/appearance.js")).applyAppearance({ theme: "ivory" }));
+      }
+      await page.locator("#practiceTasksTab").click();
+      await page.locator("#practiceTaskList").getByRole("heading", { name: taskBody.title }).waitFor();
+      await page.locator("#practiceDocumentsTab").click();
+      await page.locator("#practiceDocumentList").getByRole("heading", { name: docBody.title }).waitFor();
+      await page.locator("#practiceDocumentList").getByRole("button", { name: "Открыть документ" }).click();
+      assert.equal(await page.locator("#practiceDocumentEditor textarea").inputValue(), docBody.body);
+      const printed = await page.evaluate(() => {
+        const originalOpen = window.open;
+        let result;
+        let output;
+        window.open = (...args) => {
+          output = originalOpen.apply(window, args);
+          output.print = () => {
+            result = { text: output.document.querySelector("pre").textContent,
+              richText: output.document.querySelector("pre b") !== null };
+          };
+          return output;
+        };
+        try {
+          document.querySelector("#practiceDocumentList button:nth-of-type(2)").click();
+          return result;
+        } finally {
+          window.open = originalOpen;
+          output?.close();
+        }
+      });
+      assert.deepEqual(printed, { text: docBody.body, richText: false });
+      await page.locator("#practiceStartGuide").click();
+      await page.locator("#practiceGuide").getByRole("heading", { name: "Создайте клиента" }).waitFor();
+      await page.locator("#practiceGuide").getByRole("button", { name: "Далее" }).click();
+      await page.locator("#practiceGuide").getByRole("heading", { name: "Откройте дело" }).waitFor();
+      await page.locator("#practiceGuide").getByRole("button", { name: "Закрыть обучение" }).click();
       for (const width of [360, 390, 768, 1024, 1440, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         for (const tab of ["dashboard", "calendar", "favorites"]) {
           await page.evaluate(tab => window.rpmNavigate("/?tab=" + tab), tab);
           const ready = { dashboard: ".rpm-metrics", calendar: ".rpm-calendar-grid", favorites: ".rpm-favorite" };
           await page.locator(ready[tab]).first().waitFor();
-          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tab + " @ " + width);
+          await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { timeout: 5000 });
         }
       }
       await page.locator("#collapseSidebar").click();

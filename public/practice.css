@@ -1,0 +1,20 @@
+.practice-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.practice-actions [aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.practice-actions > * { min-width: 0; max-width: 100%; }
+#clients > div { min-width: 0; }
+#clients .panel { border-color: var(--border); }
+#practiceOverviewMetrics .panel, #practiceMetrics .panel { border-inline-start: 3px solid var(--accent); }
+#practiceOverviewMetrics .panel > p, #practiceMetrics .panel > p { font-size: 1.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.practice-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem 1rem; }
+.practice-fields > label { min-width: 0; }
+.practice-fields textarea { min-height: 6rem; }
+.practice-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(15rem, 22%); gap: .75rem; overflow-x: auto; padding-bottom: .75rem; }
+.practice-board > section { min-width: 0; }
+.practice-case { overflow-wrap: anywhere; }
+.practice-client-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+#clientList { overflow-x: auto; }
+.practice-client-table { width: 100%; border-collapse: collapse; text-align: start; }
+.practice-client-table th, .practice-client-table td { padding: .6rem; text-align: start; border-block-end: 1px solid var(--border); }
+.practice-chart-row { display: grid; gap: .25rem; margin-block: .5rem; }
+.practice-chart-row progress { width: 100%; accent-color: currentColor; }
+#practiceCaseMaterials pre { white-space: pre-wrap; overflow-wrap: anywhere; }

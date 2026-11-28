@@ -1,6 +1,10 @@
 import { isTheme } from "./public/theme-catalog.js";
 import { appearanceRevision, saveAppearance } from "./appearance.js";
 import { randomUUID } from "node:crypto";
+import { registerPracticeCases } from "./practice-cases.js";
+import { registerPracticeFinance } from "./practice-finance.js";
+import { registerPracticeTasks } from "./practice-tasks.js";
+import { registerPracticeDocuments } from "./practice-documents.js";
 import { requestLimit } from "./request-limits.js";
 import bcrypt from "bcryptjs";
 import { citation, documentDisplayText, documentEntries, resolveNorm, searchableEntries } from "./documents.js";
@@ -57,21 +61,31 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
   };
   app.use(["/api/documents", "/api/training", "/api/workspace"], requireWorkspaceSession);
+  const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
+  const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);
+  app.use("/api/workspace/practice", (req, res, next) =>
+    (req.method === "GET" || req.method === "HEAD" ? crmReads : crmWrites)(req, res, next));
+  registerPracticeCases(app, pool, route);
+  registerPracticeFinance(app, pool, route);
+  registerPracticeTasks(app, pool, route);
+  registerPracticeDocuments(app, pool, route);
 
   const clientPath = "/api/workspace/clients";
-  const clientSummary = "id, rp_name, contact, organization, created_at, updated_at, archived_at";
-  const clientFields = clientSummary + ", notes";
+  const clientSummary = "id, rp_name, contact, organization, created_at, updated_at, archived_at, category, status, tags";
+  const clientFields = clientSummary + ", notes, position, rp_passport, first_contact_on::text AS first_contact_on";
   const badClient = res => res.status(400).json({ error: "Проверьте поля карточки клиента." });
   const missingClient = res => res.status(404).json({ error: "Клиент не найден." });
   app.get(clientPath, route(async (req, res) => {
-    const { q = "", page = "1", archived = "false", sort = "recent" } = req.query;
+    const { q = "", page = "1", archived = "false", sort = "recent", status = "" } = req.query;
     const sorting = { recent: "updated_at DESC, id", name: "lower(rp_name), id" };
     if (typeof q !== "string" || q.length > 120 || typeof page !== "string" || !/^[1-9]\d{0,3}$/.test(page) ||
+        !["", "new", "active", "waiting", "completed"].includes(status) ||
         !["true", "false"].includes(archived) || typeof sort !== "string" || !Object.hasOwn(sorting, sort)) return badClient(res);
     const { rows } = await pool.query(`SELECT ${clientSummary} FROM rpm_crm_clients
       WHERE user_id=$1 AND (archived_at IS NOT NULL)=$2
-        AND ($3='' OR strpos(lower(rp_name || ' ' || organization || ' ' || contact), lower($3))>0)
-      ORDER BY ${sorting[sort]} LIMIT 26 OFFSET $4`, [req.userId, archived === "true", q.trim(), (Number(page) - 1) * 25]);
+        AND ($3='' OR strpos(lower(concat_ws(' ', rp_name, organization, contact, position, array_to_string(tags, ' '))), lower($3))>0)
+        AND ($5='' OR status=$5)
+      ORDER BY ${sorting[sort]} LIMIT 26 OFFSET $4`, [req.userId, archived === "true", q.trim(), (Number(page) - 1) * 25, status]);
     res.set("Cache-Control", "no-store").json({ clients: rows.slice(0, 25), hasNext: rows.length > 25 });
   }));
   app.get(clientPath + "/:id", route(async (req, res) => {
@@ -79,7 +93,50 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     const { rows: [client] } = await pool.query(`SELECT ${clientFields} FROM rpm_crm_clients WHERE user_id=$1 AND id=$2`,
       [req.userId, req.params.id]);
     if (!client) return missingClient(res);
-    res.set("Cache-Control", "no-store").json({ client });
+    const [{ rows: history }, { rows: cases }] = await Promise.all([
+      pool.query(`SELECT action, detail, created_at FROM rpm_crm_activity
+        WHERE user_id=$1 AND client_id=$2 ORDER BY id DESC LIMIT 50`, [req.userId, client.id]),
+      pool.query(`SELECT id::text, title FROM rpm_cases
+        WHERE user_id=$1 AND crm_client_id=$2 ORDER BY updated_at DESC, id`, [req.userId, client.id])
+    ]);
+    res.set("Cache-Control", "no-store").json({ client, history, cases });
+  }));
+
+  app.post(clientPath + "/:id/interactions", route(async (req, res) => {
+    if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
+      return res.status(403).json({ error: "Недопустимый запрос." });
+    }
+    if (!uuid.test(req.params.id)) return missingClient(res);
+    const { detail } = req.body || {};
+    if (typeof detail !== "string" || !detail.trim() || detail.length > 4000 || detail.includes("\0")) return badClient(res);
+    const { rows: [record] } = await pool.query(`INSERT INTO rpm_crm_activity(user_id,client_id,action,detail)
+      SELECT user_id,id,'interaction',$3 FROM rpm_crm_clients WHERE user_id=$1 AND id=$2
+      RETURNING action,detail,created_at`, [req.userId,req.params.id,detail.trim()]);
+    if (!record) return missingClient(res);
+    res.status(201).set("Cache-Control", "no-store").json(record);
+  }));
+
+  app.put(clientPath + "/:id/case", route(async (req, res) => {
+    if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
+      return res.status(403).json({ error: "Недопустимый запрос." });
+    }
+    if (!uuid.test(req.params.id)) return missingClient(res);
+    const { caseId } = req.body || {};
+    if (typeof caseId !== "string" || !caseId || caseId.length > 200 || caseId.includes("\0")) return badClient(res);
+    const { rows: [linked] } = await pool.query(`WITH changed AS (
+      UPDATE rpm_cases SET crm_client_id=$2
+      WHERE user_id=$1 AND id::text=$3 AND crm_client_id IS NULL
+        AND EXISTS (SELECT 1 FROM rpm_crm_clients WHERE user_id=$1 AND id=$2 AND archived_at IS NULL)
+      RETURNING user_id,crm_client_id
+    ), logged AS (
+      INSERT INTO rpm_crm_activity(user_id,client_id,action)
+      SELECT user_id,crm_client_id,'case_linked' FROM changed
+    )
+    SELECT 1 FROM changed
+    UNION ALL SELECT 1 FROM rpm_cases WHERE user_id=$1 AND id::text=$3 AND crm_client_id=$2`,
+    [req.userId, req.params.id, caseId]);
+    if (!linked) return res.status(404).json({ error: "Дело недоступно для привязки к этому клиенту." });
+    res.set("Cache-Control", "no-store").json({ linked: true });
   }));
 
   function saveClient(create) {
@@ -88,19 +145,43 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
         return res.status(403).json({ error: "Недопустимый запрос." });
       }
       if (!create && !uuid.test(req.params.id)) return missingClient(res);
-      const { rp_name, contact = "", organization = "", notes = "", archived = false } = req.body || {};
+      const { rp_name, contact = "", organization = "", notes = "", archived = false,
+        position, rp_passport, first_contact_on, category, status, tags } = req.body || {};
+      const validText = (value, limit) => typeof value === "string" && value.length <= limit && !value.includes("\0");
       const values = [rp_name, contact, organization, notes];
-      if (!values.every((value, index) => typeof value === "string" && value.length <= [120, 500, 160, 8000][index] && !value.includes("\0")) ||
-          !rp_name.trim() || typeof archived !== "boolean") return badClient(res);
-      const params = [req.userId, create ? randomUUID() : req.params.id, ...values.map(value => value.trim()), archived];
-      const { rows: [client] } = create
-        ? await pool.query(`INSERT INTO rpm_crm_clients (user_id,id,rp_name,contact,organization,notes,archived_at)
-            VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7::boolean THEN now() END) RETURNING ${clientFields}`, params)
-        : await pool.query(`UPDATE rpm_crm_clients SET rp_name=$3,contact=$4,organization=$5,notes=$6,updated_at=now(),
-            archived_at=CASE WHEN $7::boolean THEN COALESCE(archived_at,now()) END
-            WHERE user_id=$1 AND id=$2 RETURNING ${clientFields}`, params);
-      if (!client) return missingClient(res);
-      res.status(create ? 201 : 200).set("Cache-Control", "no-store").json({ client });
+      const date = first_contact_on ? new Date(first_contact_on + "T00:00:00Z") : null;
+      if (!values.every((value, index) => validText(value, [120, 500, 160, 8000][index])) ||
+          !rp_name.trim() || typeof archived !== "boolean" ||
+          (position !== undefined && !validText(position, 160)) ||
+          (rp_passport !== undefined && !validText(rp_passport, 64)) ||
+          (first_contact_on !== undefined && (typeof first_contact_on !== "string" || (first_contact_on !== "" &&
+            (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(first_contact_on) || !Number.isFinite(+date) ||
+             date.toISOString().slice(0, 10) !== first_contact_on)))) ||
+          (category !== undefined && !["individual","public_servant","business","organization","regular","other"].includes(category)) ||
+          (status !== undefined && !["new","active","waiting","completed"].includes(status)) ||
+          (tags !== undefined && (!Array.isArray(tags) || tags.length > 20 || !tags.every(tag => validText(tag, 40) && tag.trim())))) {
+        return badClient(res);
+      }
+      const params = [req.userId, create ? randomUUID() : req.params.id, ...values.map(value => value.trim()), archived,
+        position?.trim(), rp_passport?.trim(), first_contact_on, category, status,
+        tags && [...new Set(tags.map(tag => tag.trim()))]];
+      const change = create
+        ? `INSERT INTO rpm_crm_clients (user_id,id,rp_name,contact,organization,notes,archived_at,position,rp_passport,first_contact_on,category,status,tags)
+            VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $7::boolean THEN now() END,COALESCE($8,''),COALESCE($9,''),
+              NULLIF($10,'')::date,COALESCE($11,'individual'),COALESCE($12,'new'),COALESCE($13::text[],'{}'))`
+        : `UPDATE rpm_crm_clients SET rp_name=$3,contact=$4,organization=$5,notes=$6,updated_at=now(),
+            archived_at=CASE WHEN $7::boolean THEN COALESCE(archived_at,now()) END,
+            position=COALESCE($8,position),rp_passport=COALESCE($9,rp_passport),
+            first_contact_on=CASE WHEN $10::text IS NULL THEN first_contact_on ELSE NULLIF($10,'')::date END,
+            category=COALESCE($11,category),status=COALESCE($12,status),tags=COALESCE($13,tags)
+            WHERE user_id=$1 AND id=$2`;
+      const { rows: [saved] } = await pool.query(`WITH changed AS (${change} RETURNING user_id, ${clientFields}),
+        logged AS (INSERT INTO rpm_crm_activity(user_id,client_id,action)
+          SELECT user_id,id,CASE WHEN $7 THEN 'archived' ELSE $14 END FROM changed RETURNING action,created_at)
+        SELECT to_jsonb(changed)-'user_id' AS client, to_jsonb(logged) AS activity FROM changed CROSS JOIN logged`,
+      [...params, create ? "created" : "updated"]);
+      if (!saved) return missingClient(res);
+      res.status(create ? 201 : 200).set("Cache-Control", "no-store").json(saved);
     });
   }
 
@@ -310,7 +391,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.json({ saved });
   }));
 
-  const upcomingEvents = userId => pool.query(`SELECT e.id,e.title,e.starts_at,e.category,c.id::text AS case_id
+  const upcomingEvents = userId => pool.query(`SELECT e.id,e.title,e.starts_at,e.category,c.id::text AS case_id,e.crm_kind
     FROM rpm_workspace_events e LEFT JOIN rpm_cases c ON c.user_id=e.user_id AND c.id::text=e.case_id
     WHERE e.user_id=$1 AND e.starts_at>=now() ORDER BY e.starts_at LIMIT 30`, [userId]);
   app.get("/api/workspace/events", route(async (req, res) => {
@@ -328,7 +409,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     res.set("Cache-Control", "no-store").json(rows);
   }));
   app.get("/api/workspace/event-cases", route(async (req, res) => {
-    const { rows } = await pool.query("SELECT id::text, title FROM rpm_cases WHERE user_id=$1 ORDER BY updated_at DESC", [req.userId]);
+    const { rows } = await pool.query(`SELECT id::text, title FROM rpm_cases
+      WHERE user_id=$1 AND (NOT $2::boolean OR crm_client_id IS NULL) ORDER BY updated_at DESC`,
+    [req.userId, req.query.unlinked === "true"]);
     res.set("Cache-Control", "no-store").json(rows);
   }));
   function eventFields(body, updating) {
@@ -355,7 +438,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     if (!values) return res.status(400).json({ error: "Проверьте название, категорию и дату события." });
     const { rows: [event] } = await pool.query(`UPDATE rpm_workspace_events SET title=$3,starts_at=$4,category=$5,case_id=$6
       WHERE id=$1 AND user_id=$2 AND ($6::text IS NULL OR EXISTS
-        (SELECT 1 FROM rpm_cases WHERE user_id=$2 AND id::text=$6))
+        (SELECT 1 FROM rpm_cases WHERE user_id=$2 AND id::text=$6
+          AND (rpm_workspace_events.crm_client_id IS NULL OR crm_client_id=rpm_workspace_events.crm_client_id)))
       RETURNING id,title,starts_at,category,case_id`, [req.params.id, req.userId, ...values]);
     if (!event) return res.status(404).json({ error: "Событие или дело не найдено." });
     res.json(event);
@@ -408,7 +492,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
         (SELECT count(*) FROM rpm_training_attempts WHERE user_id=$1 AND mode='exam' AND completed_at IS NOT NULL)::int AS exams,
         (SELECT count(*) FROM rpm_workspace_favorites WHERE user_id=$1 AND category IN ('law','charter'))::int AS norms`, [id]),
       pool.query("SELECT kind,created_at FROM rpm_workspace_exports WHERE user_id=$1 ORDER BY created_at DESC LIMIT 5", [id]),
-      pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY published_at DESC LIMIT 3")
+      pool.query(`SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now()
+        AND (id<>$1 OR EXISTS (SELECT 1 FROM rpm_licenses WHERE user_id=$2 AND status='active' AND expires_at>now()))
+        ORDER BY published_at DESC LIMIT 3`, [crmAnnouncementId,id])
     ]);
     const recentDocuments = exports.map(({ kind, created_at }) => ({
       category: "document", title: exportTypes[kind][0], href: exportTypes[kind][1], created_at
@@ -418,6 +504,19 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
       canAnnounce: Boolean(req.isOwner && req.adminSessionVerified) });
   }));
   const ankAnnouncementId = "7c14d063-15c7-458a-b81c-4a6b3a32b538";
+  const crmAnnouncementId = "4cb660fd-d4db-4c4c-b1ae-74420fa45609";
+  const crmAnnouncementTitle = "Представляем RPM Legal CRM";
+  const crmAnnouncement = {
+    paragraphs: ["В RPM Attorney Assistant появился расширенный кабинет адвокатской практики. Теперь вы можете управлять клиентами и юридическими делами, учитывать игровые гонорары, хранить документы, планировать встречи и получать персональные юридические подсказки."],
+    actions: [{ label: "Открыть адвокатскую практику", href: "/?tab=clients&practice=overview" }]
+  };
+  app.post("/api/workspace/announcements/legal-crm", route(async (req, res) => {
+    if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
+    if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") return res.status(403).json({ error: "Недопустимый запрос." });
+    const created = await pool.query(`INSERT INTO rpm_workspace_announcements(id,title)
+      VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id`, [crmAnnouncementId,crmAnnouncementTitle]);
+    res.status(created.rows.length ? 201 : 200).json({ published: true });
+  }));
   const ankAnnouncement = {
     paragraphs: [
       "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
@@ -432,10 +531,13 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
   };
 
   async function notifications(userId) {
-    const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }] = await Promise.all([
+    const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }, { rows: tasks }] = await Promise.all([
       personalOverview(userId),
       pool.query("SELECT notification_id FROM rpm_workspace_notification_reads WHERE user_id=$1", [userId]),
-      loadLaws(), pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId])
+      loadLaws(), pool.query("SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now() ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId]),
+      pool.query(`SELECT id,title,starts_at FROM rpm_workspace_events WHERE user_id=$1 AND crm_kind IS NOT NULL
+        AND crm_status IN ('open','doing') AND starts_at BETWEEN now()-interval '7 days' AND now()+interval '7 days'
+        ORDER BY starts_at LIMIT 30`, [userId])
     ]);
     const result = attempts.filter(item => item.mode === "exam").map(attempt => {
       const percent = Math.round(Object.values(attempt.answers).filter(item => item.correct).length * 100 / attempt.questions.length);
@@ -447,9 +549,11 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     }
     const now = Date.now();
     const withinWeek = time => Number.isFinite(time) && Math.abs(time - now) <= 7 * 86_400_000;
-    for (const event of events.filter(item => withinWeek(new Date(item.starts_at).getTime()))) {
+    for (const event of events.filter(item => !item.crm_kind && withinWeek(new Date(item.starts_at).getTime()))) {
       result.push({ id: "event:" + event.id, title: "Скоро · " + event.title, href: "/?tab=calendar" });
     }
+    for (const task of tasks) result.push({ id: "event:" + task.id, title: (+new Date(task.starts_at) < now ? "Просрочено · " : "Скоро · ") +
+      task.title, href: "/?tab=clients&practice=tasks" });
     const activeDocuments = getDocuments(laws);
     const hasAnkNotice = announcements.some(item => item.id === ankAnnouncementId) &&
       activeDocuments.some(doc => doc.id === "supervision" && doc.revision === "2026-11-27");
@@ -462,7 +566,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, g
     }
     for (const { id, title } of announcements) {
       if (id === ankAnnouncementId && !hasAnkNotice) continue;
-      result.push({ id: "system:" + id, title, ...(id === ankAnnouncementId ? ankAnnouncement : {}) });
+      if (id === crmAnnouncementId && !expires) continue;
+      result.push({ id: "system:" + id, title, ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));
     return result.map(item => ({ ...item, read: seen.has(item.id) }));

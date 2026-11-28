@@ -165,6 +165,8 @@ let recording;
 let activeRequest;
 let saving = false;
 let favoritePhrases = new Map();
+let practiceCases = [];
+let practiceTargetLoading;
 
 const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 
@@ -593,11 +595,18 @@ async function saveCase() {
   syncControls();
   try {
     const description = session.entries.map(({ kind, text }) => kind + " · " + text).join("\n");
-    await post("/api/cases", {
-      id: session.id,
-      title: "Live · " + session.entries[0].text.slice(0, 180),
-      data: { description, analysis: session.result ? answerText(session.result) : "", liveSession: session }
-    }, AbortSignal.timeout(20_000));
+    const title = "Live · " + session.entries[0].text.slice(0, 180);
+    const analysis = session.result ? answerText(session.result) : "";
+    const clientId = $("PracticeClient").value;
+    const caseId = $("PracticeCase").value;
+    if (clientId || caseId || $("PracticeTarget").open) {
+      const transcript = $("PracticeTranscript").checked ? description : "";
+      if (!analysis && !transcript) throw new Error("Выполните анализ или подтвердите добавление текста.");
+      await post("/api/workspace/practice/live", { sessionId: session.id, clientId, caseId, title, analysis, transcript },
+        AbortSignal.timeout(20_000));
+    } else {
+      await post("/api/cases", { id: session.id, title, data: { description, analysis, liveSession: session } }, AbortSignal.timeout(20_000));
+    }
     status.textContent = "Ситуация сохранена в истории дел.";
     if (typeof window.loadCases === "function") void window.loadCases();
   } catch (error) {
@@ -607,6 +616,43 @@ async function saveCase() {
     syncControls();
   }
 }
+
+function showPracticeCases() {
+  const select = $("PracticeCase");
+  const selected = select.value;
+  const clientId = $("PracticeClient").value;
+  select.replaceChildren(new Option("Новое дело", ""), ...practiceCases.filter(item => !clientId || item.client_id === clientId)
+    .map(item => new Option(item.title || "Без названия", item.id)));
+  if ([...select.options].some(item => item.value === selected)) select.value = selected;
+}
+
+$("PracticeClient").addEventListener("change", showPracticeCases);
+$("PracticeTarget").addEventListener("toggle", async () => {
+  if (!$("PracticeTarget").open || practiceTargetLoading) return;
+  const feedback = $("PracticeStatus");
+  feedback.textContent = "Загрузка дел и клиентов…";
+  const get = async path => {
+    const response = await fetch("/api/workspace/practice/" + path, { signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error("Не удалось открыть список CRM.");
+    return response.json();
+  };
+  practiceTargetLoading = Promise.all([get("client-options"),get("case-options")]);
+  try {
+    const [clients, cases] = await practiceTargetLoading;
+    practiceCases = cases;
+    const select = $("PracticeClient");
+    const selected = select.value;
+    select.replaceChildren(new Option("Без клиента", ""), ...clients.filter(item => !item.archived_at)
+      .map(item => new Option(item.rp_name,item.id)));
+    if ([...select.options].some(item => item.value === selected)) select.value = selected;
+    showPracticeCases();
+    feedback.textContent = "";
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    practiceTargetLoading = null;
+  }
+});
 
 function openLive() {
   if (dialog.open || document.querySelector("dialog[open]")) return;

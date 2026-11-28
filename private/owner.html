@@ -158,6 +158,26 @@
     } catch { list.replaceChildren(row("Не удалось загрузить статистику.")); }
   });
 </script>
+<details id="ownerPracticeUsage">
+  <summary>Использование RPM Legal CRM</summary>
+  <ul aria-live="polite"></ul>
+</details>
+<script type="module">
+  import { element, request } from "/workspace-common.js";
+  const practice = document.getElementById("ownerPracticeUsage");
+  const stats = practice.querySelector("ul");
+  practice.addEventListener("toggle", async () => {
+    if (!practice.open) return;
+    stats.replaceChildren(element("li", "Загрузка…"));
+    try {
+      const usage = await request("/api/workspace/practice/usage");
+      const labels = { practices: "Практики", clients: "Клиенты", cases: "Дела", services: "Услуги", tasks: "Задачи", documents: "Документы" };
+      stats.replaceChildren(...Object.entries(labels).map(([key, label]) => element("li", label + " · " + usage[key])));
+    } catch (error) {
+      stats.replaceChildren(element("li", error.message));
+    }
+  });
+</script>
 </div>
 <div class="modal" id="partnerModal"><div class="dialog"><button class="close" id="closePartner">Закрыть</button><h2>Добавить партнёра</h2><form id="partnerForm" class="form"><label>Имя партнёра<input name="display_name" maxlength="80" required placeholder="Например, MRAK"></label><label>Промокод<input name="promo_code" maxlength="32" required placeholder="MRAK"></label><label class="wide">Номер банковского счёта в игре RPM<input name="bank_account" maxlength="100" required placeholder="Игровой номер счёта"></label><label class="wide">Процент от подтверждённой покупки<input name="commission_rate" type="number" min="0.01" max="100" step="0.01" required placeholder="40"></label><div class="wide"><button type="submit">Сохранить партнёра</button></div></form><div id="formMessage" class="notice"></div></div></div>
 <div class="modal" id="adminModal">

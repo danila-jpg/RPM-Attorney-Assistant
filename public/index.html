@@ -723,6 +723,7 @@
   }
 }</style>
 <link rel="stylesheet" href="/rpm-dashboard.css">
+<link rel="stylesheet" href="/practice.css">
 </head>
 
 <body class="rpm-shell">
@@ -757,7 +758,7 @@
       <a class="nav-tab" href="/app/account.html#casesSection" data-section="cases" data-role="customer" hidden aria-label="Мои дела" title="Мои дела"><span data-icon="briefcase"></span><span class="rpm-nav-label">Мои дела</span></a>
       <a class="nav-tab" href="/charters" data-section="library" aria-label="Документы" title="Документы"><span data-icon="files"></span><span class="rpm-nav-label">Документы</span></a>
       <button type="button" data-tab="history" aria-label="История дел" title="История дел"><span data-icon="history"></span><span class="rpm-nav-label">История дел</span></button>
-      <button type="button" data-tab="clients" aria-label="Клиенты" title="Клиенты"><span data-icon="users"></span><span class="rpm-nav-label">Клиенты</span></button>
+      <button type="button" data-tab="clients" aria-label="Адвокатская практика" title="Адвокатская практика"><span data-icon="users"></span><span class="rpm-nav-label">Адвокатская практика</span></button>
       <a class="nav-tab" href="/training" data-section="training" data-tab="training" aria-label="RPM Training" title="RPM Training"><span data-icon="graduation"></span><span class="rpm-nav-label">RPM Training</span></a>
     </div>
     <div class="rpm-nav-group"><p>Законодательство</p>
@@ -831,12 +832,43 @@
   <section id="calendar" class="tab"><h1>Календарь</h1><div id="personalCalendar"></div></section>
   <section id="favorites" class="tab"><h1>Избранное</h1><div id="personalFavorites"></div></section>
   <section id="clients" class="tab">
-    <h1>Клиенты</h1>
+    <h1>Адвокатская практика</h1>
+    <button type="button" class="secondary" id="practiceStartGuide">Как работать с CRM</button>
+    <div class="panel" id="practiceGuide" hidden></div>
+    <div class="panel practice-actions" aria-label="Разделы адвокатской практики">
+      <button type="button" class="secondary" id="practiceOverviewTab" aria-pressed="false">Обзор</button>
+      <button type="button" class="secondary" id="practiceClientsTab" aria-pressed="true">Клиенты</button>
+      <button type="button" class="secondary" id="practiceCasesTab" aria-pressed="false">Дела</button>
+      <button type="button" class="secondary" id="practiceFinanceTab" aria-pressed="false">Финансы</button>
+      <button type="button" class="secondary" id="practiceTasksTab" aria-pressed="false">Задачи</button>
+      <button type="button" class="secondary" id="practiceDocumentsTab" aria-pressed="false">Документы</button>
+      <button type="button" class="secondary" id="practiceAnalyticsTab" aria-pressed="false">Аналитика</button>
+    </div>
+    <div id="practiceOverview" class="panel" hidden>
+      <h2>Обзор практики</h2>
+      <form class="practice-actions" id="practiceOverviewPeriod">
+        <label>Период дохода и истории <select name="period"><option value="all">Всё время</option><option value="today">Сегодня</option>
+          <option value="week">Неделя</option><option value="month">Месяц</option><option value="year">Год</option>
+          <option value="custom">Произвольный</option></select></label>
+        <label>С <input name="from" type="date"></label><label>По <input name="to" type="date"></label>
+      </form>
+      <p id="practiceOverviewStatus" role="status"></p>
+      <div id="practiceOverviewMetrics" class="practice-fields"></div>
+      <h3>Предстоящие встречи и заседания</h3>
+      <ul id="practiceUpcoming"></ul>
+      <h3>Последние действия</h3>
+      <ul id="practiceActivity"></ul>
+    </div>
+    <div id="practiceClients">
     <div class="panel">
       <form id="clientFilters">
         <label>Поиск <input name="q" type="search" maxlength="120" placeholder="RP-имя, организация или контакт"></label>
-        <label>Статус <select name="archived"><option value="false">Активные</option><option value="true">Архив</option></select></label>
+        <label>Раздел <select name="archived"><option value="false">В работе</option><option value="true">Архив</option></select></label>
+        <label>Статус <select name="status"><option value="">Все</option><option value="new">Новый</option>
+          <option value="active">Активный</option><option value="waiting">Ожидает ответа</option>
+          <option value="completed">Обслуживание завершено</option></select></label>
         <label>Порядок <select name="sort"><option value="recent">Последние изменения</option><option value="name">По RP-имени</option></select></label>
+        <label>Вид <select id="practiceClientView"><option value="cards">Карточки</option><option value="table">Таблица</option></select></label>
         <button type="submit" class="secondary">Найти</button>
       </form>
       <button id="newClient" type="button" class="primary">Добавить клиента</button>
@@ -850,14 +882,143 @@
     <form id="clientEditor" class="panel" hidden>
       <h2 id="clientEditorHeading">Карточка клиента</h2>
       <label>RP-имя <input name="rp_name" required maxlength="120"></label>
-      <label>Контакт <input name="contact" maxlength="500"></label>
+      <label>Игровой контакт <input name="contact" maxlength="500"></label>
       <label>Организация <input name="organization" maxlength="160"></label>
+      <label>Должность <input name="position" maxlength="160"></label>
+      <label>RP-номер паспорта (необязательно, только игровой) <input name="rp_passport" maxlength="64"></label>
+      <label>Дата первого обращения <input name="first_contact_on" type="date"></label>
+      <label>Категория <select name="category">
+        <option value="individual">Частное лицо</option><option value="public_servant">Государственный служащий</option>
+        <option value="business">Представитель бизнеса</option><option value="organization">Организация</option>
+        <option value="regular">Постоянный клиент</option><option value="other">Другое</option>
+      </select></label>
+      <label>Статус <select name="status">
+        <option value="new">Новый</option><option value="active">Активный</option>
+        <option value="waiting">Ожидает ответа</option><option value="completed">Обслуживание завершено</option>
+      </select></label>
+      <label>Теги через запятую <input name="tags" maxlength="820"></label>
       <label>Заметки <textarea name="notes" maxlength="8000"></textarea></label>
-      <label>Статус <select name="archived"><option value="false">Активный</option><option value="true">В архиве</option></select></label>
+      <label>Архив <select name="archived"><option value="false">В работе</option><option value="true">В архиве</option></select></label>
+      <h3>История карточки</h3>
+      <ul id="crmClientHistory"></ul>
       <p id="clientSaveStatus" role="status" aria-live="polite"></p>
       <button type="submit" class="primary">Сохранить клиента</button>
       <button id="closeClient" type="button" class="secondary">Закрыть карточку</button>
     </form>
+    <form id="crmClientCases" class="panel" hidden>
+      <h2>Юридические дела клиента</h2>
+      <ul id="crmLinkedCases"></ul>
+      <label>Дело из истории <select name="caseId" required></select></label>
+      <button type="submit" class="secondary">Привязать дело</button>
+      <button type="button" class="secondary" id="practiceNewClientCase">Открыть новое дело</button>
+      <button type="button" class="secondary" id="practiceClientDocuments">Документы клиента</button>
+      <p id="crmCaseStatus" role="status"></p>
+    </form>
+    <div class="panel" id="practiceClientAi" hidden></div>
+    <div class="panel" id="practiceClientSummary" hidden></div>
+    <form class="panel" id="practiceClientInteraction" hidden>
+      <h2>Новое взаимодействие</h2>
+      <label>Что произошло <textarea name="detail" required maxlength="4000"></textarea></label>
+      <button type="submit" class="secondary">Добавить в историю</button>
+      <p id="practiceInteractionStatus" role="status"></p>
+    </form>
+    </div>
+    <div id="practiceCases" hidden>
+      <div class="panel practice-actions">
+        <button type="button" class="primary" id="practiceNewCase">Открыть дело</button>
+        <button type="button" class="secondary" id="practiceToggleBoard" aria-pressed="false">Kanban</button>
+        <label>Поиск дел <input type="search" id="practiceCaseSearch" maxlength="200"></label>
+      </div>
+      <p role="status" id="practiceCaseStatus"></p>
+      <div id="practiceCaseList"></div>
+      <form class="panel" id="practiceCaseEditor" hidden>
+        <h2>Карточка дела</h2>
+        <p id="practiceCaseNumber"></p>
+        <div class="practice-fields" id="practiceCaseFields"></div>
+        <p role="status" id="practiceCaseSaveStatus"></p>
+        <button type="submit" class="primary">Сохранить дело</button>
+        <button type="button" class="secondary" id="practiceCloseCase">Закрыть карточку дела</button>
+        <button type="button" class="secondary" id="practiceCaseDocuments" hidden>Документы дела</button>
+      </form>
+      <div class="panel" id="practiceCaseAi" hidden></div>
+      <div class="panel" id="practiceCaseMaterials" hidden></div>
+    </div>
+    <div id="practiceFinance" hidden>
+      <div class="panel practice-actions">
+        <button type="button" class="primary" id="practiceNewService">Добавить услугу</button>
+        <a class="secondary" href="/api/workspace/practice/finance/export">Скачать CSV</a>
+      </div>
+      <p role="status" id="practiceFinanceStatus"></p>
+      <form class="panel" id="practiceServiceEditor" hidden>
+        <h2>Учёт игровой услуги</h2>
+        <div id="practiceServiceFields" class="practice-fields"></div>
+        <p role="status" id="practiceServiceStatus"></p>
+        <button type="submit" class="primary">Сохранить услугу</button>
+        <button type="button" class="secondary" id="practiceCloseService">Закрыть</button>
+      </form>
+      <div id="practiceServiceList"></div>
+    </div>
+    <div id="practiceAnalytics" hidden>
+      <div class="panel">
+        <h2>Доходы в игровой валюте</h2>
+        <form class="practice-actions" id="practicePeriod">
+          <label>Период <select name="period"><option value="all">Всё время</option><option value="today">Сегодня</option>
+            <option value="week">Неделя</option><option value="month">Месяц</option><option value="year">Год</option>
+            <option value="custom">Произвольный</option></select></label>
+          <label>С <input name="from" type="date"></label><label>По <input name="to" type="date"></label>
+        </form>
+        <a id="practicePeriodCsv" class="secondary" href="/api/workspace/practice/finance/export">Скачать CSV за период</a>
+        <p id="practiceAnalyticsStatus" role="status"></p>
+        <div id="practiceMetrics" class="practice-fields"></div>
+        <div id="practiceCharts"></div>
+      </div>
+    </div>
+    <div id="practiceTasks" hidden>
+      <div class="panel practice-actions">
+        <button type="button" class="primary" id="practiceNewTask">Добавить задачу</button>
+        <a href="/?tab=calendar">Открыть календарь</a>
+      </div>
+      <p id="practiceTasksStatus" role="status"></p>
+      <form class="panel" id="practiceTaskEditor" hidden>
+        <h2>Карточка задачи</h2>
+        <div class="practice-fields">
+          <label>Название задачи <input name="title" required maxlength="160"></label>
+          <label>Срок <input name="startsAt" type="datetime-local" required></label>
+          <label>Тип <select name="kind"></select></label>
+          <label>Приоритет <select name="priority"></select></label>
+          <label>Статус <select name="status"></select></label>
+          <label>Клиент <select name="clientId"></select></label>
+          <label>Связанное дело <select name="caseId"></select></label>
+          <label>Описание <textarea name="description" maxlength="8000"></textarea></label>
+        </div>
+        <p id="practiceTaskSaveStatus" role="status"></p>
+        <button type="submit" class="primary">Сохранить задачу</button>
+        <button type="button" class="secondary" id="practiceCloseTask">Закрыть</button>
+      </form>
+      <div id="practiceTaskList"></div>
+    </div>
+    <div id="practiceDocuments" hidden>
+      <div class="panel practice-actions">
+        <button type="button" class="primary" id="practiceNewDocument">Создать документ</button>
+        <button type="button" class="secondary" id="practiceAllDocuments" hidden>Все документы</button>
+      </div>
+      <p id="practiceDocumentsStatus" role="status"></p>
+      <form class="panel" id="practiceDocumentEditor" hidden>
+        <h2>Редактор документа</h2>
+        <div class="practice-fields">
+          <label>Вид <select name="kind"></select></label>
+          <label>Название документа <input name="title" required maxlength="200"></label>
+          <label>Клиент <select name="clientId"></select></label>
+          <label>Дело документа <select name="caseId"></select></label>
+        </div>
+        <label>Текст <textarea name="body" maxlength="24000" rows="12"></textarea></label>
+        <label>Ссылка Discord <input name="discordUrl" type="url" maxlength="400"></label>
+        <p id="practiceDocumentSaveStatus" role="status"></p>
+        <button type="submit" class="primary">Сохранить документ</button>
+        <button type="button" class="secondary" id="practiceCloseDocument">Закрыть</button>
+      </form>
+      <div id="practiceDocumentList"></div>
+    </div>
   </section>
 
   <!-- АНАЛИЗ ДЕЛА -->
@@ -867,14 +1028,14 @@
     <p class="subtitle">Правовой анализ ситуации на основании законодательства RPM.</p>
 
     <div class="panel">
-      <label>Название дела</label>
+      <label for="caseTitle">Название дела</label>
       <input id="caseTitle" placeholder="Например: Задержание гражданина">
 
-      <label>Описание ситуации</label>
+      <label for="caseDescription">Описание ситуации</label>
       <textarea id="caseDescription" placeholder="Опишите известные обстоятельства дела..."></textarea>
       <label>Редакция для анализа<select id="analysisRevision"><option value="">Действующие редакции</option></select></label>
 
-      <label>Доказательства и дополнительные материалы</label>
+      <label for="caseEvidence">Доказательства и дополнительные материалы</label>
       <textarea id="caseEvidence" placeholder="Видео, документы, показания..."></textarea>
 
       <button id="legacyAnalysisButton" class="primary" data-workspace-action="click:analysis">Провести анализ</button>
@@ -921,7 +1082,7 @@
 
     <div class="panel">
       <h2>Оценка ответа сотрудника</h2>
-      <label>Ответ сотрудника</label>
+      <label for="officerAnswer">Ответ сотрудника</label>
       <textarea id="officerAnswer" placeholder="Например: 9.7"></textarea>
       <button class="primary" data-workspace-action="click:evaluate-answer">Оценить ответ</button>
       <div id="evaluationResult" class="result hidden"></div>
@@ -945,7 +1106,7 @@
     <div class="panel">
       <h2>Обстоятельства процессуального действия</h2>
 
-      <label>Что необходимо проверить?</label>
+      <label for="policeActionType">Что необходимо проверить?</label>
       <select id="policeActionType">
         <option value="detention">Задержание</option>
         <option value="entry">Проникновение в помещение</option>
@@ -958,11 +1119,11 @@
         <option value="other">Комплексная проверка</option>
       </select>
 
-      <label>Описание действий полиции</label>
+      <label for="policeDescription">Описание действий полиции</label>
       <textarea id="policeDescription" style="min-height:180px"
                 placeholder="Опишите последовательность событий: что сделал сотрудник, что объяснил, какие документы оформил, какие обстоятельства известны..."></textarea>
 
-      <label>Доказательства и дополнительные сведения</label>
+      <label for="policeEvidence">Доказательства и дополнительные сведения</label>
       <textarea id="policeEvidence"
                 placeholder="Видеозаписи, протоколы, показания свидетелей, время событий и другие материалы..."></textarea>
 
@@ -996,10 +1157,10 @@
         ответ сотрудника или другие известные сведения.
       </p>
 
-      <label>Предполагаемая статья нарушения</label>
+      <label for="suspectedArticle">Предполагаемая статья нарушения</label>
       <input id="suspectedArticle" placeholder="Например: 9.7">
 
-      <label>Дополнительная информация (необязательно)</label>
+      <label for="questionsContext">Дополнительная информация (необязательно)</label>
       <textarea id="questionsContext" placeholder="Любая известная информация. Можно оставить пустым."></textarea>
     </div>
 
@@ -1023,7 +1184,7 @@
     <p class="subtitle">Поиск правовой информации в документах RPM.</p>
 
     <div class="panel">
-      <label>Ваш вопрос</label>
+      <label for="referenceQuestion">Ваш вопрос</label>
       <textarea id="referenceQuestion" placeholder="Например: Какие основания предусмотрены для задержания?"></textarea>
       <button class="primary" data-workspace-action="click:reference">Найти информацию</button>
       <div id="referenceResult" class="result hidden"></div>
@@ -1037,7 +1198,7 @@
     <p class="subtitle">Простые объяснения слов, которые используются в работе адвоката.</p>
 
     <div class="panel">
-      <label>Поиск термина</label>
+      <label for="glossarySearch">Поиск термина</label>
       <input id="glossarySearch" placeholder="Например: обстоятельства дела, доказательства...">
       <p class="muted" id="glossaryCount"></p>
     </div>
@@ -1085,7 +1246,7 @@
     <div style="display:flex; gap:10px; flex-wrap:wrap; margin:15px 0;">
       <input
               type="text"
-              id="casesSearch"
+              id="casesSearch" aria-label="Поиск по названию дела"
               placeholder="🔎 Поиск по названию дела..."
               data-workspace-action="input:filter-cases"
               style="flex:1; min-width:220px;"
@@ -1093,7 +1254,7 @@
 
       <input
               type="date"
-              id="casesDateFilter"
+              id="casesDateFilter" aria-label="Фильтр по дате дела"
               data-workspace-action="change:filter-cases"
               style="min-width:160px;"
       >
@@ -1132,10 +1293,10 @@
     <p class="subtitle">Нормативные документы, статьи и правовые положения.</p>
 
     <div class="panel">
-      <label>Поиск по законодательству</label>
+      <label for="lawSearch">Поиск по законодательству</label>
       <input id="lawSearch" placeholder="Название документа, статья или текст...">
 
-      <label>Тип документа</label>
+      <label for="lawTypeFilter">Тип документа</label>
       <select id="lawTypeFilter">
         <option value="all">Все документы</option>
         <option value="code">Кодексы</option>
@@ -1153,7 +1314,7 @@
       <button class="secondary" data-workspace-action="click:toggle-law-editor">⚙ Редактор законодательства</button>
 
       <div id="lawEditorPanel" class="hidden">
-        <label>JSON</label>
+        <label for="lawsEditor">JSON</label>
         <textarea id="lawsEditor" style="min-height:300px"></textarea>
         <button class="primary" data-workspace-action="click:save-laws">Сохранить изменения</button>
         <button class="secondary" data-workspace-action="click:load-laws">Отменить изменения</button>
@@ -1322,7 +1483,7 @@
             <button class="primary" id="supportReplyButton" type="submit" disabled>
               Отправить ответ
             </button>
-            <select id="supportStatusSelect" disabled>
+            <select id="supportStatusSelect" aria-label="Статус обращения" disabled>
               <option value="open">Открыто</option>
               <option value="waiting_customer">Ожидает покупателя</option>
               <option value="closed">Закрыто</option>
@@ -1548,9 +1709,9 @@
   }
 
   function clearPoliceAnswers(){
-    policeQuestions.forEach((q,index)=>{
+    for(const index of policeQuestions.keys()){
       $("policeAnswer"+index).value="";
-    });
+    }
 
     $("suspectedArticle").value="";
     $("questionsContext").value="";
@@ -3170,7 +3331,7 @@
       });
 
       toast("Дело сохранено.");
-      loadCases();
+      await loadCases();
 
     }catch(error){
       toast("Ошибка: "+error.message);
@@ -3819,7 +3980,7 @@
       });
 
       toast("Дело удалено.");
-      loadCases();
+      await loadCases();
 
     }catch(error){
       toast("Ошибка удаления: "+error.message);
@@ -4942,6 +5103,13 @@
       <details class="live-extra" id="liveHistoryPanel"><summary>История ситуации</summary><ol id="liveHistory"></ol></details>
       <div class="live-actions live-extra">
         <button type="button" class="secondary" id="liveSave" disabled>Сохранить в дело</button>
+        <details id="livePracticeTarget">
+          <summary>Клиент и дело CRM</summary>
+          <label>Клиент <select id="livePracticeClient"><option value="">Без клиента</option></select></label>
+          <label>Дело для Live-сессии <select id="livePracticeCase"><option value="">Новое дело</option></select></label>
+          <label><input type="checkbox" id="livePracticeTranscript"> Добавить распознанный текст в материалы дела</label>
+          <p id="livePracticeStatus" role="status"></p>
+        </details>
         <button type="button" class="secondary" id="liveReset">Завершить сессию</button>
       </div>
     </section>

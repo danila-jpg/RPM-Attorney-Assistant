@@ -16,7 +16,7 @@ let avatarRead;
 
 function showSection() {
   const requested = location.hash.slice(1);
-  const active = sections.some(section => section.id === requested) ? requested : "dashboard";
+  const active = sections.some(section => section.id === requested) ? requested : "adminDashboard";
   for (const section of sections) section.hidden = section.id !== active;
   for (const link of sectionLinks) {
     const selected = link.hash === "#" + active;
