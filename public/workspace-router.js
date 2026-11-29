@@ -2,6 +2,7 @@ import "./rpm-shell.js";
 
 const paths = { admin: "/admin", charters: "/charters", training: "/training" };
 const modules = {
+  reference: () => import("./government-links.js"),
   admin: () => import("./workspace-admin.js"),
   charters: () => import("./workspace-library.js"),
   training: () => import("./workspace-training.js"),

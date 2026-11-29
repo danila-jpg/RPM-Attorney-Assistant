@@ -27,6 +27,10 @@
 .order-status{display:inline-block;padding:5px 9px;border-radius:20px;background:var(--surface-hover);font-size:0.75rem}
 #workspaceAnnouncements textarea, #governmentEditions textarea { width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: var(--control-padding); font: inherit; resize: vertical; }
 #governmentEditionPreview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; }
+#governmentTrainingSettings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.6rem; }
+#governmentTrainingSettings form { align-items:end; padding:.6rem; border:1px solid var(--border); border-radius:10px; }
+#governmentTrainingSettings label { flex:1; min-width:7rem; }
+#governmentTrainingSettings button { white-space:normal; padding:.6rem .8rem; }
 #workspaceAnnouncements .card p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #workspaceAnnouncementPreview { margin-block-start: 1rem; }
 </style></head>
@@ -95,6 +99,23 @@
   <div id="adminMessage" class="notice"></div>
 </section><section class="section"><div class="toolbar"><h2>Партнёры</h2><button id="openPartner">＋ Добавить партнёра</button></div><div class="table-wrap"><table><thead><tr><th>Партнёр</th><th>Промокод</th><th>Игровой счёт</th><th>%</th><th>Покупки</th><th>Начислено</th><th>Выплачено</th><th>Осталось</th><th>Действия</th></tr></thead><tbody id="partners"><tr><td colspan="9" class="empty">Загрузка…</td></tr></tbody></table></div><div id="partnerMessage" class="notice"></div></section>
 <section class="section"><h2>Уведомления владельца</h2><div id="notifications" class="bar-list"><div class="empty">Загрузка…</div></div></section>
+<section class="section" id="governmentTrainingResults">
+  <h2>Результаты обучения</h2>
+  <p>Здесь отображаются завершённые внутренние аттестации RPM Training.</p>
+  <form id="governmentTrainingFilter" class="form">
+    <label>RP-никнейм<input name="q" type="search" maxlength="120"></label>
+    <label>Должность<select name="role"><option value="">Все должности</option></select></label>
+    <div class="wide partner-actions"><button type="submit">Найти результаты</button><a id="governmentTrainingCsv" href="/api/workspace/government/training-results/export.csv">Экспорт CSV</a></div>
+  </form>
+  <p id="governmentTrainingStatus" role="status"></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">RP-никнейм</th><th scope="col">Тренировочная аттестация</th><th scope="col">Балл</th><th scope="col">Попытки</th><th scope="col">Лучший</th><th scope="col">Средний</th><th scope="col">Время</th><th scope="col">Дата</th></tr></thead>
+    <tbody id="governmentTrainingRows"></tbody>
+  </table></div>
+  <h3>Проходные баллы</h3>
+  <div id="governmentTrainingSettings" class="bar-list"></div>
+</section>
+<script type="module" src="/government-training-results.js"></script>
 <section class="section" id="governmentEditions"><h2>Документы Мэрии и редакции</h2>
   <form id="governmentEditionEditor" class="form">
     <label class="wide">Добавить редакцию к документу<select id="governmentEditionOriginals"></select></label>
@@ -105,6 +126,7 @@
     <label class="wide">Источник<input name="source" maxlength="400" required></label>
     <label class="wide">Загрузить TXT<input id="governmentEditionUpload" type="file" accept=".txt,text/plain"></label>
     <label class="wide">Оригинальный текст<textarea name="body" rows="8" maxlength="100000" required></textarea></label>
+    <p class="wide" id="governmentTemplateFormat" hidden>Для RP-шаблона начните с «Роли: Секретари, Председатели», затем добавьте блоки «Мужской вариант» и «Женский вариант». Указывайте одну реплику или команду на строку. Дополнительное название в строке «Роли» создаёт категорию в библиотеке.</p>
     <div class="wide partner-actions"><button type="button" class="secondary" id="governmentEditionShowPreview">Предпросмотр</button><button type="submit">Сохранить черновик</button><button type="button" class="secondary" id="governmentEditionReset">Новая редакция</button></div>
   </form>
   <p id="governmentEditionStatus" role="status"></p>
@@ -118,6 +140,8 @@
     <label class="wide">Запись<select name="key"><option value="">Новая ссылка</option></select></label>
     <label>Название<input name="label" required maxlength="120"></label>
     <label>Адрес HTTPS<input name="url" type="url" required maxlength="800"></label>
+    <label>Категория<select name="category"><option value="general">Официальные каналы и аттестации</option><option value="legal">Юридические материалы</option><option value="documents">Работа с документами</option><option value="discord">Официальные Discord-серверы</option></select></label>
+    <label>Описание<input name="description" maxlength="500"></label>
     <div class="wide"><button type="submit">Сохранить ссылку</button></div>
   </form>
   <p id="governmentLinkStatus" role="status"></p>
@@ -128,7 +152,7 @@
   const endpoint = "/api/workspace/government/links";
   const form = byId("governmentLinkEditor");
   const status = byId("governmentLinkStatus");
-  const { key, label, url } = form.elements;
+  const { key, label, url, category, description } = form.elements;
   let links = [];
   async function load(selected = "") {
     links = await request(endpoint);
@@ -140,6 +164,8 @@
     const item = links.find(item => item.key === key.value);
     label.value = item?.label || "";
     url.value = item?.url || "";
+    category.value = item?.category || "general";
+    description.value = item?.description || "";
     status.textContent = "";
   });
   form.addEventListener("submit", async event => {
@@ -148,7 +174,7 @@
     event.submitter.disabled = true;
     try {
       const saved = await request(selected ? endpoint + "/" + encodeURIComponent(selected) : endpoint,
-        selected ? "PATCH" : "POST", { label: label.value, url: url.value });
+        selected ? "PATCH" : "POST", { label: label.value, url: url.value, category:category.value, description:description.value });
       await load(saved.key);
       status.textContent = "Ссылка сохранена.";
     } catch (error) {

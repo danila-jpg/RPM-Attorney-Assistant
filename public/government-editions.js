@@ -7,6 +7,9 @@ const list = byId("governmentEditionList");
 const status = byId("governmentEditionStatus");
 const preview = byId("governmentEditionPreview");
 const originals = byId("governmentEditionOriginals");
+const templateFormat = byId("governmentTemplateFormat");
+function showTemplateFormat() { templateFormat.hidden = fields.category.value !== "template"; }
+fields.category.addEventListener("change",showTemplateFormat);
 const report = error => { status.textContent = error.message; };
 let metadataId;
 function editMetadata(entry) {
@@ -17,6 +20,7 @@ function editMetadata(entry) {
   fields.documentId.value = entry.document_id;
   fields.name.value = entry.name;
   fields.category.value = entry.category;
+  showTemplateFormat();
   fields.source.value = entry.source;
   fields.date.value = entry.revision_date;
   fields.name.focus();
@@ -74,6 +78,8 @@ originals.addEventListener("change",async () => {
     fields.name.value = doc.name;
     fields.category.value = doc.type;
     fields.source.value = doc.source || "";
+    if (doc.type === "template") fields.body.value = doc.fullText;
+    showTemplateFormat();
   } catch (error) { report(error); }
 });
 byId("governmentEditionUpload").addEventListener("change",async event => {
@@ -99,6 +105,7 @@ form.addEventListener("submit",async event => {
     if (metadataId) await request(endpoint + "/" + metadataId,"PATCH",{ ...payload, action:"metadata" });
     else await request(endpoint,"POST",payload);
     form.reset();
+    showTemplateFormat();
     editMetadata(null);
     preview.hidden = true;
     status.textContent = "Редакция сохранена как черновик.";
@@ -108,6 +115,7 @@ form.addEventListener("submit",async event => {
 });
 byId("governmentEditionReset").addEventListener("click",() => {
   form.reset();
+  showTemplateFormat();
   editMetadata(null);
   preview.hidden = true;
 });

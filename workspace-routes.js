@@ -8,6 +8,7 @@ import { registerPracticeDocuments } from "./practice-documents.js";
 import registerLectures from "./lecture-routes.js";
 import registerGovernmentEditions from "./government-editions.js";
 import registerGovernmentDress from "./government-dress.js";
+import registerGovernmentTrainingResults, { trainingResult } from "./government-training-results.js";
 import { requestLimit } from "./request-limits.js";
 import bcrypt from "bcryptjs";
 import { citation, documentDisplayText, documentEntries, resolveNorm, searchableEntries } from "./documents.js";
@@ -67,6 +68,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateText });
   registerGovernmentEditions(app, { pool, route, loadBundledLaws });
   registerGovernmentDress(app, { pool, route, loadLaws, getDocuments, generate: generateText });
+  registerGovernmentTrainingResults(app,{pool,route});
   const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
   const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);
   app.use("/api/workspace/practice", (req, res, next) =>
@@ -199,14 +201,16 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
 
   const governmentLinks = "/api/workspace/government/links";
   app.get(governmentLinks, route(async (req, res) => {
-    const { rows } = await pool.query("SELECT key,label,url FROM rpm_government_links ORDER BY label,key");
+    const { rows } = await pool.query("SELECT key,label,url,description,category FROM rpm_government_links ORDER BY category,label,key");
     res.set("Cache-Control", "no-store").json(rows);
   }));
   function saveGovernmentLink(create) {
     return route(async (req, res) => {
       if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
-      const { label, url } = req.body || {};
-      if (typeof label !== "string" || !label.trim() || label.length > 120 || typeof url !== "string" || url.length > 800) {
+      const { label, url, description, category } = req.body || {};
+      if (typeof label !== "string" || !label.trim() || label.length > 120 || typeof url !== "string" || url.length > 800 ||
+          (description !== undefined && (typeof description !== "string" || description.length > 500)) ||
+          (category !== undefined && !["general","legal","documents","discord"].includes(category))) {
         return res.status(400).json({ error: "Укажите название и адрес ссылки." });
       }
       let address;
@@ -219,15 +223,29 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
           (address.hostname !== "discord.com" || !/^\/channels\/\d+\/\d+\/?$/u.test(address.pathname))) {
         return res.status(400).json({ error: "Укажите ссылку на канал Discord." });
       }
-      if (["secretary","chair"].includes(key) &&
+      if (["secretary","chair","lawyer"].includes(key) &&
           (address.hostname !== "docs.google.com" || !/^\/forms\/(?:d\/e\/|d\/)[\w-]+\/viewform\/?$/u.test(address.pathname))) {
         return res.status(400).json({ error: "Укажите ссылку для прохождения Google Forms." });
       }
-      const sql = create ? "INSERT INTO rpm_government_links(key,label,url) VALUES($1,$2,$3)" :
-        "UPDATE rpm_government_links SET label=$2,url=$3,updated_at=now() WHERE key=$1";
-      const result = await pool.query(sql, [key,label.trim(),address.href]);
-      if (!result.rowCount) return res.status(404).json({ error: "Ссылка не найдена." });
-      res.status(create ? 201 : 200).json({ key, label: label.trim(), url: address.href });
+      const db = await pool.connect();
+      try {
+        await db.query("BEGIN");
+        await db.query("SELECT pg_advisory_xact_lock(59049)");
+        const duplicate = await db.query("SELECT 1 FROM rpm_government_links WHERE url=$1 AND key<>$2",[address.href,key]);
+        if (duplicate.rowCount) {
+          await db.query("ROLLBACK");
+          return res.status(409).json({error:"Этот адрес уже есть в каталоге."});
+        }
+        const sql = create ? "INSERT INTO rpm_government_links(key,label,url,description,category) VALUES($1,$2,$3,COALESCE($4,''),COALESCE($5,'general'))" :
+          "UPDATE rpm_government_links SET label=$2,url=$3,description=COALESCE($4,description),category=COALESCE($5,category),updated_at=now() WHERE key=$1";
+        const {rows:[item]} = await db.query(sql + " RETURNING key,label,url,description,category",[key,label.trim(),address.href,description?.trim() ?? null,category ?? null]);
+        await db.query("COMMIT");
+        if (!item) return res.status(404).json({ error: "Ссылка не найдена." });
+        res.status(create ? 201 : 200).json(item);
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      } finally { db.release(); }
     });
   }
   app.post(governmentLinks, saveGovernmentLink(true));
@@ -384,6 +402,10 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   }));
 
   async function resolveFavorite(userId, category, target, documents) {
+    if (category === "government-link") {
+      const { rows:[item] } = await pool.query("SELECT label,url,description FROM rpm_government_links WHERE key=$1",[target]);
+      return item && { category,target,title:item.label,href:item.url,description:item.description,type:"link" };
+    }
     if (category === "case") {
       const { rows: [record] } = await pool.query("SELECT id, title FROM rpm_cases WHERE user_id=$1 AND id::text=$2", [userId, target]);
       return record && caseResult(record);
@@ -602,8 +624,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     "RPM Attorney Assistant v0.9.3 · RPM Government Assistant",
     [
       "RPM Government Assistant объединяет инструменты Мэрии и государственной службы в одном разделе.",
-      "Работа в Мэрии. В библиотеке доступны Устав и шесть связанных материалов. Соберите RP-удостоверение, проверьте дресс-код по источнику, рассчитайте срок и стоимость УДО, откройте официальные ссылки и сравните зарплаты с надбавкой.",
-      "Лекции и аттестации. RPM AI Lecture Studio помогает готовить учебные черновики, сохраняет версии текста и включает телесуфлёр. Для официальных лекций есть режим самостоятельной подготовки. В RPM Training доступны пять тренировочных профилей.",
+      "Работа в Мэрии. Откройте Устав с оглавлением и поиском, соберите RP-удостоверение или выберите отыгровку по должности. Здесь же можно проверить дресс-код по источнику, рассчитать УДО, сравнить зарплаты с надбавкой и открыть официальные ресурсы.",
+      "Лекции и аттестации. RPM AI Lecture Studio сохраняет версии текста и включает телесуфлёр. Для официальных лекций предусмотрена самостоятельная подготовка. Google Forms открываются отдельно. Внутренние аттестации RPM Training дают баллы из 100, историю и разбор ошибок.",
       "Рабочая практика. Government Assistant отвечает со ссылками на положения, а помощник по УДО переносит черновики клиента, дела и услуги в Legal CRM. Фактически полученная комиссия регистрируется вручную."
     ].join("\n\n")));
   const ankAnnouncement = {
@@ -677,8 +699,10 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   }));
 
   app.get("/api/training/progress", route(async (req, res) => {
-    const result = await pool.query("SELECT id, mode, questions, answers, completed_at FROM rpm_training_attempts WHERE user_id=$1 ORDER BY created_at DESC", [req.userId]);
-    res.json(summarizeTraining(result.rows));
+    const result = await pool.query("SELECT id, mode, questions, answers, created_at,completed_at,government_role,passing_score FROM rpm_training_attempts WHERE user_id=$1 ORDER BY created_at DESC", [req.userId]);
+    const progress = summarizeTraining(result.rows);
+    const scored = new Map(result.rows.map(item => [item.id,trainingResult(item)]));
+    res.json({...progress,history:progress.history.map(item => ({...item,...(scored.get(item.id) ? {training:scored.get(item.id)} : {})}))});
   }));
   function publicQuestions(questions, mode) {
     return questions.map(({ text, reference, anchor, prompt, type, choices, documentId }) =>
@@ -696,16 +720,17 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
 
   app.get("/api/training/attempts/:id/review", route(async (req, res) => {
     if (!uuid.test(req.params.id)) return res.status(404).json({ error: "Занятие не найдено." });
-    const { rows: [attempt] } = await pool.query(`SELECT mode, questions, answers, completed_at FROM rpm_training_attempts
+    const { rows: [attempt] } = await pool.query(`SELECT mode, questions, answers, created_at,completed_at,government_role,passing_score FROM rpm_training_attempts
       WHERE id=$1 AND user_id=$2 AND completed_at IS NOT NULL`, [req.params.id, req.userId]);
     if (!attempt) return res.status(404).json({ error: "Занятие не найдено." });
-    res.set("Cache-Control", "no-store").json(attempt);
+    res.set("Cache-Control", "no-store").json({...attempt,training:trainingResult(attempt)});
   }));
 
-  async function startAttempt(req, res, mode, questions) {
+  async function startAttempt(req, res, mode, questions, governmentRole = null) {
     const id = randomUUID();
-    await pool.query("INSERT INTO rpm_training_attempts (id, user_id, mode, questions) VALUES ($1,$2,$3,$4::jsonb)",
-      [id, req.userId, mode, JSON.stringify(questions)]);
+    await pool.query(`INSERT INTO rpm_training_attempts (id,user_id,mode,questions,government_role,passing_score)
+      VALUES ($1,$2,$3,$4::jsonb,$5,(SELECT passing_score FROM rpm_government_training_settings WHERE role=$5))`,
+      [id, req.userId, mode, JSON.stringify(questions),governmentRole]);
     res.json({ id, mode, questions: publicQuestions(questions, mode) });
   }
 
@@ -717,17 +742,19 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
         (governmentRole !== undefined && !["secretary","chair","lawyer","employee","manager"].includes(governmentRole))) {
       return res.status(400).json({ error: "Выберите документы, режим и размер." });
     }
-    const docs = getDocuments(await loadLaws()).filter(doc => governmentRole ? doc.id === "charter-municipality" : documentIds.includes(doc.id));
+    const selected = governmentRole === "lawyer" ? ["charter-municipality","advocacy","epk"] :
+      governmentRole ? ["charter-municipality"] : documentIds;
+    const docs = getDocuments(await loadLaws()).filter(doc => selected.includes(doc.id));
     const questions = makeQuestions(docs, mode, size, governmentRole);
     if (!questions.length || (["quiz", "exam"].includes(mode) && questions.length !== size)) {
       return res.status(422).json({ error: "Для выбранного размера недостаточно однозначных вопросов. Выберите больше документов или меньший размер." });
     }
-    await startAttempt(req, res, mode, questions);
+    await startAttempt(req, res, mode, questions,governmentRole);
   }));
   app.post("/api/training/attempts/:id/retry", route(async (req, res) => {
     if (!uuid.test(req.params.id)) return res.status(404).json({ error: "Занятие не найдено." });
     const { rows } = await pool.query(
-      "SELECT mode, questions, answers FROM rpm_training_attempts WHERE id=$1 AND user_id=$2 AND completed_at IS NOT NULL",
+      "SELECT mode, questions, answers,government_role FROM rpm_training_attempts WHERE id=$1 AND user_id=$2 AND completed_at IS NOT NULL",
       [req.params.id, req.userId]
     );
     if (!rows.length) return res.status(404).json({ error: "Завершённое занятие не найдено." });
@@ -741,13 +768,13 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
       return entry?.text === question.text && entry.id === question.anchor && validateQuestion(question);
     });
     if (!questions.length) return res.status(422).json({ error: "Нет ошибок по действующим документам." });
-    await startAttempt(req, res, attempt.mode, questions);
+    await startAttempt(req, res, attempt.mode, questions,attempt.government_role);
   }));
   app.post("/api/training/attempts/:id/answers", route(async (req, res) => {
     const { index, answer } = req.body || {};
     if (!uuid.test(req.params.id) || !Number.isInteger(index) || index < 0) return res.status(400).json({ error: "Некорректный вопрос." });
     const params = [req.params.id, req.userId];
-    const attempt = (await pool.query("SELECT mode, questions, answers FROM rpm_training_attempts WHERE id=$1 AND user_id=$2", params)).rows[0];
+    const attempt = (await pool.query("SELECT mode, questions, answers,created_at,government_role,passing_score FROM rpm_training_attempts WHERE id=$1 AND user_id=$2", params)).rows[0];
     const question = attempt?.questions[index];
     if (!question || !validateQuestion(question)) return res.status(404).json({ error: "Вопрос не найден." });
     const correct = gradeQuestion(question, attempt.mode, answer);
@@ -767,7 +794,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     });
     const result = state.completed_at ? {
       percent: Math.round((attempt.questions.length - wrong.length) * 100 / attempt.questions.length), wrong,
-      review: attempt.questions.map(review)
+      review: attempt.questions.map(review),
+      ...(attempt.government_role ? {training:trainingResult({...attempt,...state})} : {})
     } : null;
     res.set("Cache-Control", "no-store").json({
       ...(attempt.mode !== "exam" || result ? review(question, index) : { selected: state.answers[index].answer }),

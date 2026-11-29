@@ -31,6 +31,7 @@
 .government-tools { display: grid; align-content:start; gap: .7rem; min-width:0; }
 .government-tools > * { min-width:0; }
 .government-tools h2, .government-tools h3, .government-tools p { margin-block:0; }
+.government-tools h2:has(> svg) { display:flex; align-items:center; gap:.45rem; }
 .government-tools :is(input,select,textarea) { max-width:100%; min-width:0; }
 .government-tools textarea { width: 100%; min-height: 9rem; }
 .government-tools label:has(input[type="checkbox"]) { display: flex; gap: .5rem; align-items: center; }
@@ -51,6 +52,12 @@
 .gov-command-list { list-style:none; }
 .gov-command-list p { overflow-wrap:anywhere; margin:.25rem 0 .45rem; }
 .gov-command-label { color:var(--muted); font-family:monospace; }
+.gov-library-layout { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:var(--gov-gap); align-items:start; }
+.gov-library-layout > * { min-width:0; }
+.gov-library-layout .government-grid { grid-template-columns:1fr; gap:.5rem; }
+.gov-library-layout .gov-tool-card { grid-template-columns:auto minmax(0,1fr); align-items:center; padding:.55rem; }
+.gov-library-layout .gov-tool-card button { margin:0; justify-self:start; text-align:start; }
+.gov-library-layout .gov-tool-card p { grid-column:2; }
 .gov-chapter summary { cursor:pointer; font-weight:700; overflow-wrap:anywhere; }
 .gov-provision { border-top:1px solid var(--border); margin-top:.65rem; padding:.65rem 0; scroll-margin-top:5rem; }
 .gov-provision .gov-toolbar { margin-top:.6rem; }

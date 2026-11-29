@@ -22,3 +22,25 @@ test("bundled parole and identity templates keep three original commands in each
   }
   assert.deepEqual(parseGovernmentCommands(""),{ male:[], female:[] });
 });
+
+test("expanded role library preserves supplied commands and both variants", () => {
+  const expected = {
+    "visit-purpose":"/mee продолжает взглядом осматривать человека перед собой",
+    "keep-order":"/mee осмотрел человека напротив и приготовился к худшему исходу",
+    "apply-force":"/mee применяет предусмотренное правилами сервера игровое действие",
+    "quick-grab":"/mee берет человека в захват",
+    "passport-issue":"/pass give",
+    "passport-change":"/pass changepass",
+    "billboard":"/billboard",
+    "parole-issue":"/do Документ протянут человеку в КПЗ, на нём лежит чёрная гелевая ручка"
+  };
+  for (const [id,line] of Object.entries(expected)) {
+    const doc = documents.find(item => item.id === "municipality-rp-" + id);
+    const text = parseGovernmentCommands(documentDisplayText(doc),{allLines:true});
+    assert.ok(text.male.includes(line),id);
+    assert.equal(text.female.length,text.male.length,id);
+  }
+  const passport = documents.find(item => item.id === "municipality-rp-passport-issue");
+  assert.match(passport.fullText,/^Роли: Секретари, Председатели, Адвокаты/mu);
+  assert.ok(parseGovernmentCommands(passport.fullText,{allLines:true}).female.some(line => line.startsWith("/n ПРАВИЛА:")));
+});

@@ -449,12 +449,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const catalog = (await send("/api/documents", { cookie })).data;
   const imported = catalog.filter(doc => ["charter", "oath", "policy"].includes(doc.type));
   assert.equal(imported.length, 9);
-  assert.equal(catalog.filter(doc => doc.organization === "Мэрия").length, 7);
+  assert.equal(catalog.filter(doc => doc.organization === "Мэрия" && !doc.id.startsWith("municipality-rp-")).length, 7);
+  assert.equal(catalog.filter(doc => doc.id.startsWith("municipality-rp-")).length,8);
   const municipalitySearch = await send("/api/workspace/search?q=" + encodeURIComponent("Устав Мэрии"), { cookie });
   assert.ok(municipalitySearch.data.some(item => item.href === "/charters?doc=charter-municipality"));
   const governmentLinks = "/api/workspace/government/links";
   const { data: officialLinks } = await send(governmentLinks, { cookie });
-  assert.equal(officialLinks.length, 4);
+  assert.equal(officialLinks.length, 9);
+  assert.ok(officialLinks.some(link => link.key === "lawyer" && link.url.includes("1FAIpQLSe6RMC69V")));
+  assert.ok(officialLinks.some(link => link.key === "court-claim-guide" && link.category === "legal"));
+  assert.ok(officialLinks.some(link => link.key === "rpm-doc-generator" && link.category === "documents"));
   assert.ok(officialLinks.some(link => link.url === "https://discord.com/channels/1511434759664828518/1511632380509683732"));
   assert.ok(officialLinks.some(link => link.url === "https://discord.com/channels/1511434759664828518/1511726124772884652"));
   const newLink = { method: "POST", body: { label: "Fixture", url: "https://example.com/government" } };
@@ -462,6 +466,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send(governmentLinks, { ...newLink, cookie: owner.cookie, body: { ...newLink.body, url: "javascript:alert(1)" } })).status, 400);
   const savedLink = await send(governmentLinks, { ...newLink, cookie: owner.cookie });
   assert.equal(savedLink.status, 201);
+  assert.equal((await send(governmentLinks,{ ...newLink,cookie:owner.cookie })).status,409);
   const updatedLink = await send(governmentLinks + "/" + savedLink.data.key, {
     method: "PATCH", cookie: owner.cookie, body: { label: "Updated fixture", url: newLink.body.url }
   });
@@ -526,9 +531,28 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const restoredBundled = (await send("/api/documents/municipality-attestation",{cookie})).data;
   assert.equal(restoredBundled.fullText,bundledAttestation.fullText);
   assert.deepEqual(restoredBundled.history,[]);
+  const trainingResults = "/api/workspace/government/training-results";
+  assert.equal((await send(trainingResults,{cookie})).status,403);
+  await send(trainingResults + "/settings/secretary",{method:"PUT",cookie:owner.cookie,body:{score:85}});
   const governmentPractice = await send("/api/training/attempts",{ method:"POST",cookie:owner.cookie,
-    body:{ mode:"practice",size:5,documentIds:["charter-municipality"],governmentRole:"secretary" } });
+    body:{ mode:"quiz",size:5,documentIds:["charter-municipality"],governmentRole:"secretary" } });
   assert.equal(governmentPractice.status,200);
+  const trainingId = governmentPractice.data.id;
+  const governmentQuestions = (await query("SELECT questions FROM rpm_training_attempts WHERE id=$1",[trainingId])).rows[0].questions;
+  let governmentScore;
+  for (const [index,question] of governmentQuestions.entries()) {
+    governmentScore = await send("/api/training/attempts/" + trainingId + "/answers",{
+      method:"POST",cookie:owner.cookie,body:{ index,answer:question.correct }
+    });
+    assert.equal(governmentScore.status,200);
+  }
+  assert.equal(governmentScore.data.result.training.score,100);
+  assert.equal(governmentScore.data.result.training.passingScore,85);
+  const internalRows = await send(trainingResults + "?role=secretary",{cookie:owner.cookie});
+  assert.equal(internalRows.status,200);
+  assert.equal(internalRows.data[0].score,100);
+  assert.equal(internalRows.data[0].best,100);
+  assert.match((await send(trainingResults + "/export.csv?role=secretary",{cookie:owner.cookie})).data,/Тренировочная аттестация/u);
   for (const doc of imported) {
     const result = await send("/api/documents/" + doc.id, { cookie });
     assert.equal(result.status, 200);
@@ -1266,6 +1290,37 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await roleplayText.fill("/me тест редактора");
       await government.getByRole("button",{name:"Восстановить шаблон"}).click();
       assert.equal(await roleplayText.inputValue(),femaleCommands);
+      const category = government.getByLabel("Категория",{exact:true});
+      const templateGrid = government.locator(".government-grid").first();
+      await category.selectOption({label:"Телохранители"});
+      assert.equal(await templateGrid.getByRole("button").count(),4);
+      for (const [name,expected] of [
+        ["Спросить цель визита","/mee продолжает"],["Попросить не нарушать порядок","/mee осмотрел"],
+        ["Применить силу","/mee применяет"],["Быстрый захват","/mee берет"]
+      ]) {
+        await templateGrid.getByRole("button",{name,exact:true}).click();
+        await government.getByRole("heading",{name,exact:true}).waitFor();
+        assert.ok((await roleplayText.inputValue()).includes(expected),name);
+        await government.getByLabel("Вариант").selectOption("female");
+        assert.ok((await roleplayText.inputValue()).includes("/mee "),name);
+      }
+      await category.selectOption({label:"Секретари"});
+      await templateGrid.getByRole("button",{name:"Выдать паспорт",exact:true}).click();
+      await government.getByRole("heading",{name:"Выдать паспорт",exact:true}).waitFor();
+      assert.match(await roleplayText.inputValue(),/\/n ПРАВИЛА:[\s\S]+\/pass give/u);
+      await government.getByRole("button",{name:"В избранное",exact:true}).click();
+      await government.getByText("Добавлено в избранное.",{exact:true}).waitFor();
+      await category.selectOption("favorites");
+      assert.equal(await templateGrid.getByRole("button",{name:"Выдать паспорт",exact:true}).count(),1);
+      await category.selectOption({label:"Председатели"});
+      assert.equal(await templateGrid.getByRole("button",{name:"Выдать паспорт",exact:true}).count(),1);
+      await templateGrid.getByRole("button",{name:"Повесить билборд",exact:true}).click();
+      await government.getByRole("heading",{name:"Повесить билборд",exact:true}).waitFor();
+      assert.match(await roleplayText.inputValue(),/\/billboard\n\/do/u);
+      await category.selectOption({label:"Адвокаты"});
+      await templateGrid.getByRole("button",{name:"Выдать УДО",exact:true}).click();
+      await government.getByLabel("RP-никнейм",{exact:true}).fill("Fixture_Nick");
+      assert.equal(await government.locator("output").textContent(),"/advocate Fixture_Nick");
       await governmentNav.getByRole("link",{name:"Устав Мэрии",exact:true}).click();
       await government.getByLabel("Поиск по Уставу").fill("Приём граждан");
       await government.getByRole("heading",{name:"Статья 16. Приём граждан"}).waitFor();
@@ -1313,7 +1368,12 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await buyerPage.getByRole("link", { name: "Открыть список семей" }).getAttribute("target"), "_blank");
       await governmentNav.getByRole("link", { name: "Аттестации" }).click();
       await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).last().waitFor();
-      assert.equal(await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).count(), 2);
+      assert.equal(await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).count(), 3);
+      const lawyerAttestation = government.locator(".government-grid > article").filter({
+        has:buyerPage.getByRole("heading",{name:"Аттестация адвоката",exact:true})
+      });
+      assert.equal(await lawyerAttestation.getByRole("link",{name:"Пройти официальную аттестацию"}).getAttribute("target"),"_blank");
+      assert.match(await lawyerAttestation.getByRole("link",{name:"Подготовиться к аттестации",exact:true}).getAttribute("href"),/governmentRole=lawyer/u);
       await buyerPage.getByRole("link", { name: "Подготовиться к аттестации", exact: true }).first().click();
       await buyerPage.waitForFunction(() => document.querySelector('#setup [name="governmentRole"]')?.value === "secretary");
       await buyerPage.goto(origin + "/?tab=government&section=attestation");
@@ -1344,6 +1404,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await prompter.waitFor({ state: "hidden" });
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) await buyerPage.screenshot({ path: ".workspace-test/lecture-studio.png", fullPage: true });
       const destinations = await governmentNav.getByRole("link").evaluateAll(anchors => anchors.map(a => a.getAttribute("href")));
+      await governmentNav.getByRole("link",{name:"Полезные ссылки",exact:true}).click();
+      await government.getByLabel("Поиск по ссылкам").fill("9RKZz6wUUJ");
+      await government.getByRole("heading",{name:"Discord государственных фракций SOUTH"}).waitFor();
+      await government.getByRole("button",{name:"Копировать ссылку",exact:true}).click();
+      await government.getByText("Скопировано.",{exact:true}).waitFor();
+      assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),"https://discord.gg/9RKZz6wUUJ");
+      await government.getByRole("button",{name:"В избранное",exact:true}).click();
+      await government.getByText("Добавлено в избранное.",{exact:true}).waitFor();
+      await government.getByLabel("Категория",{exact:true}).selectOption("saved");
+      assert.equal(await government.getByRole("link",{name:"Discord государственных фракций SOUTH"}).getAttribute("target"),"_blank");
       for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]) {
         await buyerPage.setViewportSize({ width,height });
         for (const href of destinations) {
@@ -1359,6 +1429,24 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       }
       assert.deepEqual(governmentErrors,[]);
       await buyerContext.close();
+      const ownerContext = await browser.newContext({viewport:{width:1366,height:768}});
+      await ownerContext.addCookies(owner.cookie.split("; ").filter(Boolean).map(value => {
+        const offset = value.indexOf("=");
+        return {url:origin,name:value.slice(0,offset),value:value.slice(offset+1)};
+      }));
+      const ownerPage = await ownerContext.newPage();
+      await ownerPage.goto(origin + "/owner#governmentTrainingResults");
+      const ownerResults = ownerPage.locator("#governmentTrainingResults");
+      await ownerResults.getByRole("cell",{name:"100/100",exact:true}).waitFor();
+      await ownerResults.getByRole("combobox",{name:"Должность"}).selectOption("secretary");
+      await ownerResults.getByRole("button",{name:"Найти результаты"}).click();
+      await ownerPage.waitForFunction(() => document.getElementById("governmentTrainingCsv").href.includes("role=secretary"));
+      const csv = await ownerContext.request.get(await ownerResults.getByRole("link",{name:"Экспорт CSV"}).getAttribute("href").then(path => origin + path));
+      assert.match(await csv.text(),/RP-никнейм/u);
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
+        await ownerResults.screenshot({path:".workspace-test/gov-owner-training-1366.png"});
+      }
+      await ownerContext.close();
       const context = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();
       const errors = [];

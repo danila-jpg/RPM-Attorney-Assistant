@@ -45,7 +45,7 @@ test("imports every charter, oath and policy and resolves a CPD subpoint", () =>
   assert.equal(municipality.structure.filter(entry => entry.kind === "chapter").length, 13);
   assert.equal(municipality.structure.filter(entry => entry.kind === "article").length, 30);
   assert.match(municipality.fullText, /Подпись: trpd/u);
-  const government = documents.filter(doc => doc.organization === "Мэрия");
+  const government = documents.filter(doc => doc.organization === "Мэрия" && !doc.id.startsWith("municipality-rp-"));
   assert.equal(government.length, 7);
   assert.equal(new Set(government.map(doc => doc.source)).size, 7);
   assert.equal(cpd.structure.filter(entry => entry.kind === "chapter").length, 7);

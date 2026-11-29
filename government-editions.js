@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { structureDocument } from "./documents.js";
+import { parseGovernmentCommands } from "./public/government-templates.js";
 
 const endpoint = "/api/workspace/government/editions";
 const categories = new Set(["charter","regulation","reference","template"]);
@@ -61,6 +62,12 @@ export default function registerGovernmentEditions(app, { pool, route, loadBundl
         !validMetadata(name,category,source,date) || !isText(body,100000)) {
       return res.status(400).json({ error:"Проверьте код, название, источник, дату и текст редакции." });
     }
+    if (category === "template") {
+      const variants = parseGovernmentCommands(body,{allLines:/^Роли:/mu.test(body)});
+      if (!variants.male.length || !variants.female.length) {
+        return res.status(400).json({error:"Добавьте непустые мужской и женский варианты отыгровки."});
+      }
+    }
     const { documents } = await loadBundledLaws();
     const hash = digest(body);
     if (documents.some(doc => doc.fullText && digest(doc.fullText) === hash)) {
@@ -84,7 +91,7 @@ export default function registerGovernmentEditions(app, { pool, route, loadBundl
       if (!original) return res.status(404).json({error:"Исходный документ не найден."});
       const { rows:[record] } = await pool.query(`INSERT INTO rpm_government_editions
         (id,document_id,name,category,source,revision_date,body,digest,state,is_current,published_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'archived',true,now()) ON CONFLICT DO NOTHING RETURNING ${fields}`,
+        VALUES($1,$2,$3,$4,$5,COALESCE($6::date,CURRENT_DATE),$7,$8,'archived',true,now()) ON CONFLICT DO NOTHING RETURNING ${fields}`,
       [randomUUID(),id,original.name,original.type,original.source,original.revision,original.fullText,digest(original.fullText)]);
       if (!record) return res.status(409).json({error:"В истории уже есть запись. Обновите список и выберите текущую редакцию."});
       return res.json(record);

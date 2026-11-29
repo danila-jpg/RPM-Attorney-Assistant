@@ -3,6 +3,7 @@ import { openCrmDraft } from "./government-crm.js";
 import { favoriteControl } from "./workspace-personal.js";
 import { addIcon } from "./rpm-shell.js";
 import { parseGovernmentCommands } from "./government-templates.js";
+import { getGovernmentLinks, governmentExternalLink } from "./government-links.js";
 
 const navigation = byId("governmentNavigation");
 const content = byId("governmentContent");
@@ -41,8 +42,8 @@ let activeSection;
 
 const node = element;
 const link = (label, href, attrs = {}) => node("a", label, { href, ...attrs });
-const externalLink = (label, href) => link(label, href, { target: "_blank", rel: "noopener noreferrer", class: "gov-button" });
-const getLinks = () => request("/api/workspace/government/links");
+const externalLink = governmentExternalLink;
+const getLinks = getGovernmentLinks;
 const sectionUrl = section => "/?tab=government&section=" + section;
 const panel = title => {
   const card = node("article", null, { class: "panel government-tools" });
@@ -153,7 +154,7 @@ async function home() {
   if (!items.length) saved.append(node("p",favorites ? "Добавьте Устав или его положения в избранное." :
     "Не удалось загрузить избранное.",{class:"gov-empty"}));
   const official = panel("Официальные ссылки");
-  for (const item of officialLinks?.filter(item => ["secretary","chair","parole-blacklist","families"].includes(item.key)) || []) {
+  for (const item of officialLinks?.filter(item => ["secretary","chair","lawyer","parole-blacklist","families"].includes(item.key)) || []) {
     official.append(externalLink(item.label,item.url));
   }
   if (!officialLinks?.length) official.append(node("p","Официальные ссылки пока недоступны.",{class:"gov-empty"}));
@@ -307,10 +308,10 @@ function assistant() {
   card.append(submit,result);
   return card;
 }
-async function roleplay(identity) {
-  const doc = await documentById(identity ? documents.identity : documents.roleplay);
-  const originals = parseGovernmentCommands(doc.fullText);
-  const card = panel(identity ? "Конструктор удостоверения" : "Оформление документов для УДО");
+async function roleplay(identity, selected, saved = false, onFavorite = () => {}) {
+  const doc = selected || await documentById(identity ? documents.identity : documents.roleplay);
+  const originals = parseGovernmentCommands(doc.fullText,{allLines:/^Роли:/mu.test(doc.fullText)});
+  const card = panel(identity ? "Конструктор удостоверения" : doc.name);
   card.append(node("p", "Используйте игровые данные. Команды копируются для ручного ввода."));
   const variant = field(card, "Вариант", select([["male","Мужской"],["female","Женский"]]));
   const inputs = [];
@@ -334,7 +335,9 @@ async function roleplay(identity) {
     const lines = preview.value.split(/\r?\n/u).filter(line => line.trim());
     commands.replaceChildren(...lines.map((command, index) => {
       const item = node("li");
-      item.append(node("span", (index + 1) + " · " + (command.match(/^\/(me|do)\b/u)?.[0] || "Строка"), { class: "gov-command-label" }),
+      const kind = /^\/(?:me|mee|do)(?:\s|$)/u.test(command) ? "RP-команда" :
+        command.startsWith("/") ? "Игровая команда" : "Реплика";
+      item.append(node("span", (index + 1) + " · " + kind, { class: "gov-command-label" }),
         node("p", command), action("Копировать команду " + (index + 1), () => copy(command, status)));
       return item;
     }));
@@ -375,10 +378,85 @@ async function roleplay(identity) {
   toolbar.append(edit, action("Восстановить шаблон", generate), copyAll, save);
   card.append(toolbar, commands,
     link("Мои сохранённые документы", "/?tab=clients&practice=documents"),
-    favoriteControl("document",doc.id,status),status, link("Исходный шаблон", sourceLink(doc.id)));
+    favoriteControl("document",doc.id,status,saved,onFavorite),status, link("Исходный шаблон", sourceLink(doc.id)));
+  if (doc.id === "municipality-rp-parole-issue") {
+    const nick = field(card,"RP-никнейм",node("input",null,{maxlength:64}));
+    const command = node("output");
+    const copyCommand = action("Копировать /advocate",() => copy(command.textContent,status));
+    copyCommand.disabled = true;
+    nick.addEventListener("input",() => {
+      const value = nick.value.trim();
+      const valid = /^[\p{L}\p{N}_ .-]+$/u.test(value);
+      command.textContent = valid ? "/advocate " + value : "";
+      copyCommand.disabled = !valid;
+    });
+    card.append(nick.parentElement,command,copyCommand,link("Тарифы и ручная проверка чёрного списка",sectionUrl("parole")));
+  }
+  if (doc.id === "municipality-rp-passport-issue") {
+    card.append(node("p","Строка /n содержит правила игрового сервера для RP-персонажа."));
+  }
   generate();
   return card;
 }
+
+async function roleplayLibrary() {
+  const view = node("div",null,{class:"gov-library-layout"});
+  const browser = panel("Библиотека RP-отыгровок");
+  const filter = field(browser,"Категория",select([]));
+  const search = field(browser,"Поиск отыгровок",node("input",null,{type:"search",maxlength:120}));
+  const recentList = node("div",null,{class:"gov-toolbar","aria-label":"Недавно использованные отыгровки"});
+  const results = node("div",null,{class:"government-grid"});
+  const editor = node("div");
+  const [catalog,favorites] = await Promise.all([materialCatalog(),request("/api/workspace/favorites")]);
+  const available = await Promise.all(catalog.filter(doc => doc.type === "template").map(doc => documentById(doc.id)));
+  const records = available.map(doc => ({
+    doc, roles: doc.fullText.match(/^Роли:\s*([^\r\n]+)/mu)?.[1].split(",").map(role => role.trim()).filter(Boolean) ||
+      [doc.id === documents.roleplay ? "Адвокаты" : "Общие отыгровки"]
+  }));
+  const categories = [...new Set(["Телохранители","Секретари","Председатели","Адвокаты","Общие отыгровки",...records.flatMap(item => item.roles)])];
+  filter.append(node("option","Все отыгровки",{value:"all"}),...categories.map(role => node("option",role,{value:role})),
+    node("option","Избранное",{value:"favorites"}));
+  const saved = new Set(favorites.filter(item => item.category === "document").map(item => item.target));
+  let choiceVersion = 0;
+  async function open(doc, scroll = false) {
+    const version = ++choiceVersion;
+    const form = await roleplay(false,doc,saved.has(doc.id),checked => {
+      if (checked) saved.add(doc.id); else saved.delete(doc.id);
+      filterResults();
+    });
+    if (version !== choiceVersion) return;
+    editor.replaceChildren(form);
+    if (scroll && matchMedia("(max-width: 40rem)").matches) editor.scrollIntoView({block:"start"});
+    recentRoleplay.delete(doc.id);
+    recentRoleplay.set(doc.id,doc);
+    recentList.replaceChildren(...[...recentRoleplay.values()].reverse().slice(0,4).map(item => action(item.name,() => open(item,true))));
+  }
+  function filterResults() {
+    const query = search.value.trim().toLocaleLowerCase("ru");
+    const matches = records.filter(({doc,roles}) => (filter.value === "all" ||
+      (filter.value === "favorites" ? saved.has(doc.id) : roles.includes(filter.value))) &&
+      (doc.name + "\n" + doc.fullText).toLocaleLowerCase("ru").includes(query));
+    results.replaceChildren(...matches.map(({doc,roles}) => {
+      const button = action(doc.name,() => open(doc,true));
+      const card = node("article",null,{class:"gov-tool-card"});
+      const icon = node("span",null,{class:"gov-icon"});
+      addIcon(icon,roles.length > 1 ? "users" : "message");
+      card.append(icon,button,node("p",roles.join(" · ")));
+      return card;
+    }));
+    if (!matches.length) results.append(node("p","По этим условиям отыгровок нет.",{class:"gov-empty"}));
+  }
+  search.addEventListener("input",filterResults);
+  filter.addEventListener("change",filterResults);
+  browser.append(node("h3","Недавно использованные"),recentList,results);
+  view.append(browser,editor);
+  filterResults();
+  const initial = available.find(doc => doc.id === documents.roleplay) || available[0];
+  if (initial) await open(initial);
+  else editor.append(node("p","В библиотеке пока нет исходных шаблонов.",{class:"gov-empty"}));
+  return view;
+}
+const recentRoleplay = new Map();
 
 export const paroleRates = [[20,7000,1000],[40,14000,2000],[120,21000,3000],[240,84000,12000],[300,105000,15000]];
 const formatRP = value => new Intl.NumberFormat("ru-RU").format(value) + " RP";
@@ -444,11 +522,15 @@ async function parole() {
   return card;
 }
 async function attestations() {
+  const wrapper = node("div",null,{class:"government-tools"});
+  const official = panel("Официальные аттестации");
+  official.append(node("p","Google Forms открывается в новой вкладке. Результаты официальных аттестаций недоступны помощнику."));
   const grid = node("div", null, { class: "government-grid" });
   const links = await getLinks();
   const forms = [
     ["secretary","Секретарь","Вводная аттестация для секретарей."],
-    ["chair","Председатель","Вводная аттестация для председателей."]
+    ["chair","Председатель","Вводная аттестация для председателей."],
+    ["lawyer","Аттестация адвоката","Официальная форма и отдельная тренировочная подготовка по источникам RPM."]
   ];
   const trainingRoles = [
     ["secretary","Секретарь","Приём граждан и выдача документов.",documents.charter],
@@ -460,27 +542,38 @@ async function attestations() {
   const trainingUrl = role => "/training?doc=" + documents.charter + "&governmentRole=" + role;
   for (const [key, role, description] of forms) {
     const card = panel(role);
+    if (key === "lawyer") addIcon(card.querySelector("h2"),"scale");
     const official = links.find(item => item.key === key);
     card.append(node("p", description));
     if (official) card.append(externalLink("Пройти официальную аттестацию", official.url));
     card.append(link("Подготовиться: изучить Устав Мэрии", sourceLink(documents.charter)),
       link("Подготовиться к аттестации", trainingUrl(key)));
+    if (key === "lawyer") card.append(
+      link("Тренировки, история и разбор ошибок",trainingUrl(key) + "#progress"),
+      link("Подготовка с помощью ИИ",sectionUrl("assistant")),
+      node("p","RPM Training проверяет тренировочные ответы и даёт ссылки на источники. Официальная форма открывается отдельно."));
     grid.append(card);
   }
-  for (const item of links.filter(item => !["secretary","chair"].includes(item.key) && new URL(item.url).hostname === "docs.google.com" &&
+  for (const item of links.filter(item => !["secretary","chair","lawyer"].includes(item.key) && new URL(item.url).hostname === "docs.google.com" &&
       /\/forms\/.*\/viewform$/u.test(new URL(item.url).pathname))) {
     const card = panel(item.label);
     card.append(externalLink("Пройти официальную аттестацию",item.url));
     grid.append(card);
   }
+  official.append(grid);
+  const internal = panel("Внутренние тренировочные аттестации RPM Training");
+  internal.append(node("p","Внутренние попытки оцениваются по шкале до 100 баллов. Результаты доступны владельцу приложения."));
+  const internalGrid = node("div",null,{class:"government-grid"});
   for (const [key,role,description,id] of trainingRoles) {
     const card = panel(role + " · Тренировка");
     card.append(node("p",description),node("p","Тренировочные результаты сохраняются в RPM Training."),
       link("Тренироваться и открыть историю", trainingUrl(key)),
       link("Изучить источник",sourceLink(id)),link("Спросить ИИ перед тренировкой",sectionUrl("assistant")));
-    grid.append(card);
+    internalGrid.append(card);
   }
-  return grid;
+  internal.append(internalGrid);
+  wrapper.append(official,internal);
+  return wrapper;
 }
 const salaryRoles = ["Водитель","Телохранитель","Секретарь","Председатель","Адвокат","Судья","Вице-губернатор","Губернатор"];
 const sourceSalaryRoles = ["водителя","телохранителя","секретаря","председателя","адвоката","судьи","вице-губернатора","губернатора"];
@@ -527,13 +620,51 @@ async function materials() {
 }
 async function usefulLinks() {
   const card = panel("Полезные ссылки");
-  const list = node("ul");
-  for (const item of await getLinks()) {
-    const row = node("li");
-    row.append(externalLink(item.label, item.url));
-    list.append(row);
+  const [links,favorites] = await Promise.all([getLinks(),request("/api/workspace/favorites")]);
+  const saved = new Set(favorites.filter(item => item.category === "government-link").map(item => item.target));
+  const groups = [
+    ["legal","Юридические материалы","scale"],["documents","Работа с документами","files"],
+    ["discord","Официальные Discord-серверы","users"],["general","Официальные каналы и аттестации","bookmark"]
+  ];
+  const query = field(card,"Поиск по ссылкам",node("input",null,{type:"search",maxlength:120}));
+  const filter = field(card,"Категория",select([["all","Все ресурсы"],...groups.map(([key,title]) => [key,title]),["saved","Избранное"]]));
+  const results = node("div",null,{class:"government-tools"});
+  const status = node("p",null,{role:"status"});
+  function show() {
+    const term = query.value.trim().toLocaleLowerCase("ru");
+    const visible = links.filter(item => (filter.value === "all" || item.category === filter.value ||
+        (filter.value === "saved" && saved.has(item.key))) &&
+      [item.label,item.description,item.url].join(" ").toLocaleLowerCase("ru").includes(term));
+    results.replaceChildren();
+    for (const [key,title,iconName] of groups) {
+      const entries = visible.filter(item => item.category === key);
+      if (!entries.length) continue;
+      const grid = node("div",null,{class:"government-grid"});
+      for (const item of entries) {
+        const resource = node("article",null,{class:"gov-tool-card"});
+        const icon = node("span",null,{class:"gov-icon"});
+        addIcon(icon,iconName);
+        const tools = node("div",null,{class:"gov-toolbar"});
+        const open = externalLink("Открыть ресурс",item.url);
+        open.setAttribute("aria-label",item.label);
+        tools.append(open,action("Копировать ссылку",() => copy(item.url,status)),
+          favoriteControl("government-link",item.key,status,saved.has(item.key),isSaved => {
+            if (isSaved) saved.add(item.key); else saved.delete(item.key);
+            if (filter.value === "saved") show();
+          }));
+        resource.append(icon,node("h3",item.label));
+        if (item.description) resource.append(node("p",item.description));
+        resource.append(tools);
+        grid.append(resource);
+      }
+      results.append(node("h3",title),grid);
+    }
+    if (!visible.length) results.append(node("p","Подходящих ресурсов нет.",{class:"gov-empty"}));
   }
-  card.append(list);
+  query.addEventListener("input",show);
+  filter.addEventListener("change",show);
+  card.append(status,results);
+  show();
   return card;
 }
 async function families() {
@@ -545,7 +676,7 @@ async function families() {
 }
 const render = {
   home, charter: charterView, dress: dressCode,
-  identity: () => roleplay(true), roleplay: () => roleplay(false), parole, attestation: attestations, salary, materials,
+  identity: () => roleplay(true), roleplay: roleplayLibrary, parole, attestation: attestations, salary, materials,
   links: usefulLinks, families, assistant, lecture: async () => (await import("./lecture-studio.js")).lectureStudio()
 };
 export async function openView(url) {

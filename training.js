@@ -88,7 +88,9 @@ export function makeQuestions(documents, mode, size, governmentRole) {
   });
   const questions = groups.flatMap(entries => entries.flatMap(entry => {
     const { scenario, body, label, kind, number, ...target } = entry;
-    if (governmentRole && (target.documentId !== "charter-municipality" || !governmentTraining[governmentRole]?.includes(number))) return [];
+    const lawyerLaw = governmentRole === "lawyer" && ["advocacy","epk"].includes(target.documentId);
+    if (governmentRole && !lawyerLaw &&
+        (target.documentId !== "charter-municipality" || !governmentTraining[governmentRole]?.includes(number))) return [];
     const base = { ...target, explanation: "Источник — " + target.reference + ". Сверьте формулировку с цитатой из указанной редакции." };
     if (mode === "cards") {
       const question = { ...base, type: "cards", prompt: target.reference, choices: [] };

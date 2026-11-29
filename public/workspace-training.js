@@ -51,7 +51,8 @@ async function loadProgress() {
     element("li", `${doc.name} · ${doc.correct} верно, ${doc.incorrect} ошибок`)));
   byId("trainingHistory").replaceChildren(...data.history.map(result => {
     const item = element("li");
-    item.append(element("a", `${new Date(result.at).toLocaleString("ru")} · ${result.percent}%`,
+    item.append(element("a", `${new Date(result.at).toLocaleString("ru")} · ${result.percent}%` +
+      (result.training ? ` · ${result.training.score}/100 · ошибок ${result.training.errors} · ${result.training.seconds} с` : ""),
       { href: "/training?review=" + result.id }));
     return item;
   }));
@@ -131,6 +132,11 @@ async function answer(value) {
         feedback.append(review);
       }
       feedback.append(element("h3", `Результат: ${data.result.percent}%`));
+      if (data.result.training) {
+        const item = data.result.training;
+        feedback.append(element("p",`${item.score}/100 баллов · Ошибки: ${item.errors} · Время: ${item.seconds} с · Порог: ${item.passingScore}/100`),
+          element("p",item.score >= item.passingScore ? "Внутренний порог достигнут." : "Повторите темы из разбора и пройдите ещё одну внутреннюю попытку."));
+      }
       if (data.result.wrong.length) {
         feedback.append(element("p", "Повторите следующие нормы."));
         const list = element("ul");
@@ -221,6 +227,9 @@ async function showCompleted(id, fragment) {
   byId("prompt").textContent = "";
   choices.replaceChildren();
   feedback.replaceChildren();
+  if (completed.training) {
+    feedback.append(element("p",`${completed.training.score}/100 баллов · Ошибки: ${completed.training.errors} · Время: ${completed.training.seconds} с · Порог: ${completed.training.passingScore}/100`));
+  }
   completed.questions.forEach((question, index) => {
     const checked = completed.answers[index];
     const item = element("details");

@@ -19,7 +19,7 @@ export function favoriteControl(category, target, feedback, saved = false, chang
       item.textContent = saved ? "Убрать из избранного" : "В избранное";
       item.setAttribute("aria-pressed", String(saved));
       feedback.textContent = saved ? "Добавлено в избранное." : "Удалено из избранного.";
-      changed();
+      changed(saved);
     } catch (error) { feedback.textContent = error.message; }
     finally { item.disabled = false; }
   });
@@ -30,7 +30,7 @@ export function favoriteControl(category, target, feedback, saved = false, chang
 function resultList(rows, feedback, saved = false, refresh, controls = true) {
   const list = element("ul", "", { class: "personal-results" });
   for (const row of rows) {
-    const link = element("a", row.title, { href: row.href });
+    const link = element("a", row.title, { href: row.href, ...(row.category === "government-link" ? { target:"_blank",rel:"noopener noreferrer" } : {}) });
     const item = element("li");
     item.append(link, element("small", categories[row.category] || ""));
     if (row.created_at && !controls) item.append(element("time", new Date(row.created_at).toLocaleDateString("ru"), { datetime: row.created_at }));
@@ -208,7 +208,9 @@ async function showFavorites(container) {
         element("p", row.description || "Сохранено из раздела «" + label + "»."));
       if (row.created_at) item.append(element("time", new Date(row.created_at).toLocaleDateString("ru"), { datetime: row.created_at }));
       const actions = element("div", "", { class: "rpm-actions" });
-      actions.append(actionLink("Открыть", row.href), favoriteControl(row.category, row.target, feedback, true, () => {
+      const open = actionLink("Открыть",row.href);
+      if (row.category === "government-link") { open.target = "_blank"; open.rel = "noopener noreferrer"; }
+      actions.append(open, favoriteControl(row.category, row.target, feedback, true, () => {
         items = items.filter(item => item.target !== row.target || item.category !== row.category);
         render();
         (output.querySelector("a,button") || field).focus();

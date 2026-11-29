@@ -1,5 +1,6 @@
 import { byId, element, printDocument, request } from "./workspace-common.js";
 import { showPracticePanel } from "./practice-cases.js";
+import { mountGovernmentResources } from "./government-links.js";
 
 const endpoint = "/api/workspace/practice/documents";
 const editor = byId("practiceDocumentEditor");
@@ -46,6 +47,7 @@ export async function showDocuments(clientId = "", caseId = "") {
   clientFilter = clientId;
   caseFilter = caseId;
   showPracticePanel("Documents");
+  void mountGovernmentResources(byId("practiceGovernmentResources"),["court-claim-guide","rpm-doc-generator"]);
   editor.hidden = true;
   byId("practiceAllDocuments").hidden = !clientId && !caseId;
   const status = byId("practiceDocumentsStatus");
