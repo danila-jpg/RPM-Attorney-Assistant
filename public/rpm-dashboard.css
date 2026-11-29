@@ -119,6 +119,7 @@
 }
 @media(max-width:900px) {
   .rpm-shell,.rpm-shell.rpm-collapsed { --sidebar-width: 0px; }
+  .rpm-shell :is(.rpm-topbar,#rpmContent) { transition-property: none; }
   #rpmSidebar { width: min(280px,86vw); transform: translateX(-100%); }
   .rpm-drawer #rpmSidebar { transform: none; }
   .rpm-drawer { overflow: hidden; }

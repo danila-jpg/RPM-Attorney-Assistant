@@ -1,6 +1,6 @@
 #government { --gov-gap: clamp(.65rem,1.5vw,1rem); }
 .gov-layout { display:grid; grid-template-columns:minmax(12.5rem, 15rem) minmax(0,1fr); gap:var(--gov-gap); align-items:start; }
-#governmentContent { min-width:0; }
+#governmentContent { min-width:0; overflow-wrap:anywhere; }
 #governmentNavigation { display:grid; gap:.7rem; padding:.65rem; border:1px solid var(--border); border-radius:var(--rpm-card-radius,14px); background:var(--surface); }
 .gov-nav-group { display:grid; gap:.15rem; min-width:0; }
 .gov-nav-group h2 { margin:.3rem .45rem; color:var(--muted); font-size:.72rem; font-weight:700; }
