@@ -25,6 +25,7 @@ test("bundled parole and identity templates keep three original commands in each
 
 test("expanded role library preserves supplied commands and both variants", () => {
   const expected = {
+    "present-identity":"/do Удостоверение находится в раскрытом виде.",
     "visit-purpose":"/mee продолжает взглядом осматривать человека перед собой",
     "keep-order":"/mee осмотрел человека напротив и приготовился к худшему исходу",
     "apply-force":"/mee применяет предусмотренное правилами сервера игровое действие",
@@ -38,6 +39,7 @@ test("expanded role library preserves supplied commands and both variants", () =
     const doc = documents.find(item => item.id === "municipality-rp-" + id);
     const text = parseGovernmentCommands(documentDisplayText(doc),{allLines:true});
     assert.ok(text.male.includes(line),id);
+    assert.ok(text.female.every(line => line.trim()),id);
     assert.equal(text.female.length,text.male.length,id);
   }
   const passport = documents.find(item => item.id === "municipality-rp-passport-issue");

@@ -105,10 +105,6 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { messages } = payload;
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
-    if (messages[0].content.startsWith("Пиши игровые RP-тексты")) {
-      assert.ok(messages[0].content.includes("не выдавай неподтверждённые действия"));
-      return Response.json({choices:[{message:{content:"/todo Кивнув : Проходите."}}]});
-    }
     if (messages[0].content.startsWith("Ты готовишь учебный")) {
       return Response.json({ choices: [{ message: { content: "## Введение\nДемонстрационная лекция." } }] });
     }
@@ -380,6 +376,13 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const rpData = {title:"Fixture RP",description:"",category:"",roles:[],icon:"",source:"",order:0,
     male:[{type:"mee",text:"положил бланк"}],female:[{type:"mee",text:"положила бланк"}],universal:[]};
   const privateRp = await send(rpEndpoint,{method:"POST",cookie,body:{data:rpData}});
+  const rpPreference = rpEndpoint+"/preference";
+  assert.equal((await send(rpPreference,{cookie})).data.variant,"male");
+  assert.equal((await send(rpPreference,{method:"PUT",cookie,body:{variant:"female"}})).status,200);
+  assert.equal((await send(rpPreference,{cookie})).data.variant,"female");
+  assert.equal((await send(rpPreference,{cookie:owner.cookie})).data.variant,"male");
+  assert.equal((await send(rpPreference,{method:"PUT",cookie,body:{variant:"unknown"}})).status,400);
+  await send(rpPreference,{method:"PUT",cookie,body:{variant:"male"}});
   assert.equal(privateRp.status,201);
   assert.ok((await send(rpEndpoint,{cookie})).data.some(item => item.id === privateRp.data.id));
   assert.ok(!(await send(rpEndpoint,{cookie:owner.cookie})).data.some(item => item.id === privateRp.data.id));
@@ -391,9 +394,6 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send(rpEndpoint+"/"+sharedRp.data.id,{method:"PUT",cookie:owner.cookie,
     body:{data:rpData,shared:true,archived:true,revision:1}})).status,200);
   assert.ok(!(await send(rpEndpoint,{cookie})).data.some(item => item.id === sharedRp.data.id));
-  const generatedRp = await send(rpEndpoint+"/generate",{method:"POST",cookie,body:{mode:"create",prompt:"Заполнить игровой бланк"}});
-  assert.equal(generatedRp.status,200);
-  assert.equal(generatedRp.data.text,"/todo Кивнув : Проходите.");
   const usageUrl = "/api/workspace/practice/usage";
   assert.equal((await send(usageUrl, { cookie: customer.cookie })).status, 403);
   const practiceUsage = await send(usageUrl, { cookie: owner.cookie });
@@ -1299,11 +1299,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       const studio = government.locator(".rp-studio").first();
       await studio.getByRole("button",{name:"+ Добавить отыгровку",exact:true}).click();
       await studio.getByLabel("Название",{exact:true}).fill("Проверка личной отыгровки");
-      await studio.getByRole("button",{name:"Добавить строку",exact:true}).click();
-      await studio.getByLabel("Тип строки 1").selectOption("mee");
-      await studio.getByLabel("Текст строки 1").fill("кладёт бланк на стол");
-      await studio.getByRole("button",{name:"Предварительный просмотр",exact:true}).click();
-      await studio.locator("pre").getByText("/mee кладёт бланк на стол",{exact:true}).waitFor();
+      await studio.getByLabel("Мужской",{exact:true}).fill("/mee кладёт бланк на стол");
+      await studio.getByLabel("Женский",{exact:true}).fill("/do Бланк лежит на столе.");
       await studio.getByRole("button",{name:"Сохранить отыгровку",exact:true}).click();
       await studio.getByText("Сохранено.",{exact:true}).waitFor();
       await buyerPage.reload();
@@ -1311,19 +1308,14 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await studio.getByRole("button",{name:"Копировать всю последовательность",exact:true}).click();
       await studio.getByText("Скопировано.",{exact:true}).waitFor();
       assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),"/mee кладёт бланк на стол");
-      await studio.getByRole("button",{name:"+ Добавить отыгровку",exact:true}).click();
-      await studio.getByRole("button",{name:"Добавить строку",exact:true}).click();
-      await studio.getByLabel("Тип строки 1").selectOption("todo");
-      await studio.getByLabel("Действие строки 1").fill("Кивнув");
-      await studio.getByLabel("Реплика строки 1").fill("Проходите.");
-      await studio.getByRole("button",{name:"Предварительный просмотр",exact:true}).click();
-      assert.equal(await studio.locator("pre").filter({hasText:"/todo Кивнув : Проходите."}).textContent(),"/todo Кивнув : Проходите.");
-      await studio.getByRole("button",{name:"Закрыть редактор",exact:true}).click();
+      await studio.getByLabel("Вариант шаблона").selectOption("female");
+      assert.equal(await studio.locator(".gov-command-list span").textContent(),"/do Бланк лежит на столе.");
       const roleplayText = government.getByLabel("Редактируемая отыгровка");
+      await government.getByLabel("Вариант",{exact:true}).selectOption("male");
       const maleCommands = await roleplayText.inputValue();
       assert.match(maleCommands,/^\/me вынул из ящика/u);
       assert.equal(maleCommands.split("\n").length,3);
-      await government.getByLabel("Вариант").selectOption("female");
+      await government.getByLabel("Вариант",{exact:true}).selectOption("female");
       const femaleCommands = await roleplayText.inputValue();
       assert.match(femaleCommands,/^\/me вынула из ящика/u);
       assert.equal(femaleCommands.split("\n").length,3);
@@ -1346,8 +1338,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       ]) {
         await templateGrid.getByRole("button",{name,exact:true}).click();
         await government.getByRole("heading",{name,exact:true}).waitFor();
+        await government.getByLabel("Вариант",{exact:true}).selectOption("male");
         assert.ok((await roleplayText.inputValue()).includes(expected),name);
-        await government.getByLabel("Вариант").selectOption("female");
+        await government.getByLabel("Вариант",{exact:true}).selectOption("female");
         assert.ok((await roleplayText.inputValue()).includes("/mee "),name);
       }
       await category.selectOption({label:"Секретари"});
@@ -1358,6 +1351,19 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await government.getByText("Добавлено в избранное.",{exact:true}).waitFor();
       await category.selectOption("favorites");
       assert.equal(await templateGrid.getByRole("button",{name:"Выдать паспорт",exact:true}).count(),1);
+      await category.selectOption("all");
+      for (const name of ["Предъявить удостоверение","Выдать паспорт","Изменить паспорт","Повесить билборд","Выдать УДО"]) {
+        await templateGrid.getByRole("button",{name,exact:true}).click();
+        await government.getByRole("heading",{name,exact:true}).waitFor();
+        const selectedVariant = government.getByLabel("Вариант",{exact:true});
+        await selectedVariant.selectOption("male");
+        const male = await roleplayText.inputValue();
+        await selectedVariant.selectOption("female");
+        const female = await roleplayText.inputValue();
+        assert.ok(male.trim() && female.trim(),name);
+        assert.equal(male.split("\n").length,female.split("\n").length,name);
+      }
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await buyerPage.screenshot({path:".workspace-test/rp-library-094.png",fullPage:true});
       await category.selectOption({label:"Председатели"});
       assert.equal(await templateGrid.getByRole("button",{name:"Выдать паспорт",exact:true}).count(),1);
       await templateGrid.getByRole("button",{name:"Повесить билборд",exact:true}).click();
@@ -1402,9 +1408,10 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await buyerPage.goto(origin + "/?tab=government&section=parole");
       await buyerPage.locator("#governmentContent").getByLabel("Количество звёзд").waitFor();
       await governmentNav.getByRole("link", { name: "Удостоверение", exact: true }).click();
+      await buyerPage.getByLabel("Вариант",{exact:true}).selectOption("male");
       assert.match(await buyerPage.getByLabel("Редактируемая отыгровка").inputValue(), /продемонстрировал его/u);
       await buyerPage.getByLabel("RP-имя и фамилия").fill("Fixture Name");
-      await buyerPage.getByLabel("Вариант").selectOption("female");
+      await buyerPage.getByLabel("Вариант",{exact:true}).selectOption("female");
       assert.match(await buyerPage.getByLabel("Редактируемая отыгровка").inputValue(), /продемонстрировала[\s\S]*Fixture Name/u);
       await governmentNav.getByRole("link", { name: "Заработные платы" }).click();
       await buyerPage.locator("#governmentContent").getByRole("combobox", { name: "Должность", exact: true }).selectOption({ value: "7500" });

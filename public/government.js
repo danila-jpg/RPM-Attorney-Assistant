@@ -3,7 +3,7 @@ import { openCrmDraft } from "./government-crm.js";
 import { favoriteControl } from "./workspace-personal.js";
 import { addIcon } from "./rpm-shell.js";
 import { parseGovernmentCommands } from "./government-templates.js";
-import { roleplayStudio } from "./roleplay-studio.js";
+import { roleplayStudio,preferredRoleplayVariant,rememberRoleplayVariant } from "./roleplay-studio.js";
 import { getGovernmentLinks, governmentExternalLink } from "./government-links.js";
 
 const navigation = byId("governmentNavigation");
@@ -315,6 +315,7 @@ async function roleplay(identity, selected, saved = false, onFavorite = () => {}
   const card = panel(identity ? "Конструктор удостоверения" : doc.name);
   card.append(node("p", "Используйте игровые данные. Команды копируются для ручного ввода."));
   const variant = field(card, "Вариант", select([["male","Мужской"],["female","Женский"]]));
+  variant.value = await preferredRoleplayVariant();
   const inputs = [];
   if (identity) {
     const grid = node("div", null, { class: "government-grid" });
@@ -363,7 +364,10 @@ async function roleplay(identity, selected, saved = false, onFavorite = () => {}
     renderControls();
   }
   preview.addEventListener("input", renderControls);
-  variant.addEventListener("change", generate);
+  variant.addEventListener("change", () => {
+    generate();
+    void rememberRoleplayVariant(variant.value).catch(error => { status.textContent = error.message; });
+  });
   inputs.forEach(input => input.addEventListener("input", generate));
   const save = action("Сохранить вариант в документах CRM",async () => {
     if (!preview.value.trim()) return;

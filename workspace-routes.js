@@ -69,7 +69,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateText });
   registerGovernmentEditions(app, { pool, route, loadBundledLaws });
   registerGovernmentDress(app, { pool, route, loadLaws, getDocuments, generate: generateText });
-  registerRoleplay(app,{pool,route,generate:generateText});
+  registerRoleplay(app,{pool,route});
   registerGovernmentTrainingResults(app,{pool,route});
   const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
   const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);
@@ -404,6 +404,11 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   }));
 
   async function resolveFavorite(userId, category, target, documents) {
+    if (category === "government-roleplay") {
+      if (!uuid.test(target)) return null;
+      const {rows:[item]} = await pool.query("SELECT data FROM rpm_roleplay_library WHERE id=$1 AND shared AND NOT archived",[target]);
+      return item && {category,target,title:item.data.title,description:item.data.description,href:"/?tab=government&section=roleplay",type:"document"};
+    }
     if (category === "government-link") {
       const { rows:[item] } = await pool.query("SELECT label,url,description FROM rpm_government_links WHERE key=$1",[target]);
       return item && { category,target,title:item.label,href:item.url,description:item.description,type:"link" };

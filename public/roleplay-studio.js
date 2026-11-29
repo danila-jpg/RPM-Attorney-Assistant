@@ -1,10 +1,21 @@
 import { element as el,request } from "./workspace-common.js";
 
 const endpoint = "/api/workspace/roleplay";
+let preference;
+let pendingPreference = Promise.resolve();
+export function preferredRoleplayVariant() {
+  preference ??= request(endpoint+"/preference").then(result => result.variant).catch(() => "male");
+  return preference;
+}
+export function rememberRoleplayVariant(variant) {
+  if (variant === "universal") return Promise.resolve();
+  preference = Promise.resolve(variant);
+  const save = pendingPreference.then(() => request(endpoint+"/preference","PUT",{variant}));
+  pendingPreference = save.catch(() => {});
+  return save;
+}
 const variants = [["male","Мужской"],["female","Женский"],["universal","Универсальный"]];
 const commands = ["me","mee","do","todo","try","shout","n"];
-const types = [["speech","Реплика"],...commands.map(key => [key,"/"+key]),["command","Игровая команда"],["text","Текст"]];
-const modes = [["create","Создать"],["improve","Улучшить"],["grammar","Проверить грамматику"],["natural","Сделать естественнее"],["male","Мужской вариант"],["female","Женский вариант"],["shorten","Сократить"],["alternative","Альтернатива"]];
 const button = (label,action) => {
   const item = el("button",label,{type:"button",class:"secondary"});
   item.addEventListener("click",action);
@@ -23,10 +34,6 @@ function field(parent,label,control) {
   return control;
 }
 const format = line => commands.includes(line.type) ? "/" + line.type + " " + line.text : line.text;
-const parse = line => {
-  const parts = line.match(/^\/(me|mee|do|todo|try|shout|n)\s+(.+)/u);
-  return parts ? {type:parts[1],text:parts[2]} : {type:line.startsWith("/") ? "command" : "text",text:line};
-};
 const defaults = () => ({title:"",description:"",category:"",roles:[],source:"",icon:"",order:0,male:[],female:[],universal:[],favorite:false});
 
 export function roleplayStudio(shared = false, readOnly = false) {
@@ -41,9 +48,12 @@ export function roleplayStudio(shared = false, readOnly = false) {
   const rolesFilter = select([["","Все должности"]]);
   rolesFilter.setAttribute("aria-label","Фильтр по должности");
   const recent = new Set();
+  let sharedFavorites = new Set();
   let rows = [];
   async function load() {
     rows = (await request(endpoint)).filter(item => item.shared === shared && (!readOnly || !item.archived));
+    if (readOnly) sharedFavorites = new Set((await request("/api/workspace/favorites"))
+      .filter(item => item.category === "government-roleplay").map(item => item.target));
     const previous = rolesFilter.value;
     rolesFilter.replaceChildren(el("option","Все должности",{value:""}),
       ...[...new Set(rows.flatMap(item => item.data.roles))].sort().map(role => el("option",role,{value:role})));
@@ -67,7 +77,7 @@ export function roleplayStudio(shared = false, readOnly = false) {
     list.replaceChildren();
     for (const item of rows.filter(row => JSON.stringify(row.data).toLocaleLowerCase("ru").includes(term) &&
       (!rolesFilter.value || row.data.roles.includes(rolesFilter.value)) &&
-      (scope.value === "all" || (scope.value === "favorite" && row.data.favorite) || (scope.value === "recent" && recent.has(row.id))))) {
+      (scope.value === "all" || (scope.value === "favorite" && (readOnly ? sharedFavorites.has(row.id) : row.data.favorite)) || (scope.value === "recent" && recent.has(row.id))))) {
       const card = el("details",null,{class:"gov-chapter"});
       const name = (item.data.icon ? item.data.icon + " " : "") + item.data.title + (item.archived ? " · Архив" : "");
       card.append(el("summary",name),el("p",[item.data.description,item.data.category,item.data.roles.join(", "),item.data.source].filter(Boolean).join(" · ")));
@@ -80,7 +90,19 @@ export function roleplayStudio(shared = false, readOnly = false) {
           return row;
         }));
       }
-      variant.addEventListener("change",previewLines);
+      variant.setAttribute("aria-label","Вариант шаблона");
+      let changed = false;
+      void preferredRoleplayVariant().then(value => {
+        if (!changed && item.data[value].length) {
+          variant.value = value;
+          previewLines();
+        }
+      });
+      variant.addEventListener("change",() => {
+        changed = true;
+        previewLines();
+        void rememberRoleplayVariant(variant.value).catch(fail);
+      });
       card.addEventListener("toggle",() => { if (card.open) recent.add(item.id); });
       previewLines();
       const actions = el("details");
@@ -99,6 +121,13 @@ export function roleplayStudio(shared = false, readOnly = false) {
         try { await save({...item.data,favorite:!item.data.favorite},item,item.archived); await load(); } catch (error) { fail(error); }
       }));
       card.append(variant,preview,button("Копировать всю последовательность",() => copy(item.data[variant.value].map(format).join("\n"))));
+      if (readOnly) card.append(button(sharedFavorites.has(item.id) ? "Убрать из избранного" : "В избранное",async () => {
+        try {
+          const saved = !sharedFavorites.has(item.id);
+          await request("/api/workspace/favorites","PUT",{category:"government-roleplay",target:item.id,saved});
+          await load();
+        } catch (error) { fail(error); }
+      }));
       if (!readOnly) card.append(actions);
       list.append(card);
     }
@@ -109,7 +138,7 @@ export function roleplayStudio(shared = false, readOnly = false) {
     editor.hidden = false;
     editor.replaceChildren(el("h3",item ? "Редактирование" : "Новая отыгровка"));
     const fields = el("div",null,{class:"government-grid"});
-    const textFields = [["title","Название",120],["description","Описание",500],["category","Категория",80],["icon","Иконка",24],["source","Источник",250]];
+    const textFields = [["title","Название",120],["category","Категория",80]];
     for (const [key,label,max] of textFields) {
       const control = field(fields,label,el("input",null,{maxlength:max,value:data[key]}));
       control.addEventListener("input",() => { data[key]=control.value; });
@@ -121,76 +150,26 @@ export function roleplayStudio(shared = false, readOnly = false) {
       order.addEventListener("input",() => { data.order=Number(order.value); });
     }
     editor.append(fields);
-    const current = field(editor,"Редактируемый вариант",select(variants));
-    const lines = el("div",null,{class:"government-tools"});
-    const output = el("pre",null,{class:"government-source",hidden:""});
-    function draw() {
-      const entries = data[current.value];
-      lines.replaceChildren(...entries.map((line,index) => {
-        const row = el("div",null,{class:"gov-toolbar rp-line","data-rp-type":line.type});
-        const type = select(types);
-        type.value=line.type;
-        type.setAttribute("aria-label","Тип строки "+(index+1));
-        const value = el("input",null,{maxlength:1600,value:line.text,"aria-label":"Текст строки "+(index+1)});
-        type.addEventListener("change",() => {
-          if (type.value === "todo" && !line.text.includes(" : ")) line.text += " : ";
-          line.type=type.value;
-          draw();
-        });
-        value.addEventListener("input",() => { line.text=value.value; output.hidden=true; });
-        function move(step) {
-          const other=index+step;
-          if (other<0 || other>=entries.length) return;
-          [entries[index],entries[other]]=[entries[other],entries[index]];
-          draw();
-        }
-        row.append(type);
-        if (line.type === "todo") {
-          const [,action = line.text,speech = ""] = line.text.match(/^(.*?) : (.*)$/u) || [];
-          const actionField = field(row,"Действие строки "+(index+1),el("input",null,{maxlength:798,value:action}));
-          const speechField = field(row,"Реплика строки "+(index+1),el("input",null,{maxlength:798,value:speech}));
-          const updateTodo = () => {
-            line.text=actionField.value.trim()+" : "+speechField.value.trim();
-            output.hidden=true;
-          };
-          actionField.addEventListener("input",updateTodo);
-          speechField.addEventListener("input",updateTodo);
-        } else row.append(value);
-        row.append(button("↑",() => move(-1)),button("↓",() => move(1)),
-          button("Убрать строку",() => { entries.splice(index,1); draw(); }));
-        return row;
-      }));
-      output.hidden=true;
+    for (const [key,label] of variants) {
+      if (key === "universal" && !data[key].length) continue;
+      const control = field(editor,label,el("textarea",data[key].map(format).join("\n"),{rows:6,maxlength:60000}));
+      control.addEventListener("input",() => {
+        data[key]=control.value.split(/\r?\n/u).filter(line => line.trim()).map(text => ({type:"text",text}));
+      });
     }
-    current.addEventListener("change",draw);
-    const ai = el("details",null,{class:"gov-chapter"});
-    const task = field(ai,"Игровая ситуация",el("textarea",null,{maxlength:4000}));
-    const mode = field(ai,"Режим Gemini",select(modes));
-    const generate = button("Получить черновик",async () => {
-      generate.disabled=true;
-      const key = ["male","female"].includes(mode.value) ? mode.value : current.value;
-      try {
-        const prompt=[task.value,...data[current.value].map(format)].filter(Boolean).join("\n").slice(0,5000);
-        const result = await request(endpoint+"/generate","POST",{mode:mode.value,prompt},32000);
-        data[key]=result.text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).map(parse);
-        current.value=key;
-        draw();
-        status.textContent="Черновик готов. Проверьте строки перед сохранением.";
-      } catch (error) { fail(error); } finally { generate.disabled=false; }
-    });
-    ai.prepend(el("summary","AI RP Studio"));
-    ai.append(generate);
     const submit = button(shared ? "Опубликовать для покупателей" : "Сохранить отыгровку",async () => {
+      if (!data.male.length || !data.female.length) {
+        status.textContent="Заполните мужской и женский варианты.";
+        return;
+      }
       submit.disabled=true;
       try { await save(data,item,item?.archived || false); closeEditor(); await load(); status.textContent="Сохранено."; }
       catch (error) { fail(error); } finally { submit.disabled=false; }
     });
-    editor.append(lines,button("Добавить строку",() => { data[current.value].push({type:"speech",text:""}); draw(); }),
-      button("Предварительный просмотр",() => { output.textContent=data[current.value].map(format).join("\n") || "Вариант пуст."; output.hidden=false; }),
-      output,ai,submit,button("Закрыть редактор",closeEditor));
-    draw();
+    editor.append(submit,button("Закрыть редактор",closeEditor));
   }
-  if (!readOnly) toolbar.append(button("+ Добавить отыгровку",() => edit(null)),scope);
+  if (!readOnly) toolbar.append(button("+ Добавить отыгровку",() => edit(null)));
+  if (!shared || readOnly) toolbar.append(scope);
   toolbar.append(rolesFilter,query);
   rolesFilter.addEventListener("change",render);
   query.addEventListener("input",render);
