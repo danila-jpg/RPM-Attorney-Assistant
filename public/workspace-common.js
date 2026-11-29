@@ -22,8 +22,8 @@ export function element(tag, text, attrs = {}) {
   return node;
 }
 
-export async function request(url, method = "GET", body) {
-  const signal = AbortSignal.timeout(12000);
+export async function request(url, method = "GET", body, timeout = 12000) {
+  const signal = AbortSignal.timeout(timeout);
   let response, data;
   try {
     response = await fetch(url, {

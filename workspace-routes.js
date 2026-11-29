@@ -8,6 +8,7 @@ import { registerPracticeDocuments } from "./practice-documents.js";
 import registerLectures from "./lecture-routes.js";
 import registerGovernmentEditions from "./government-editions.js";
 import registerGovernmentDress from "./government-dress.js";
+import registerRoleplay from "./roleplay-library.js";
 import registerGovernmentTrainingResults, { trainingResult } from "./government-training-results.js";
 import { requestLimit } from "./request-limits.js";
 import bcrypt from "bcryptjs";
@@ -68,6 +69,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   registerLectures(app, { pool, route, requireSession: requireWorkspaceSession, loadLaws, getDocuments, generate: generateText });
   registerGovernmentEditions(app, { pool, route, loadBundledLaws });
   registerGovernmentDress(app, { pool, route, loadLaws, getDocuments, generate: generateText });
+  registerRoleplay(app,{pool,route,generate:generateText});
   registerGovernmentTrainingResults(app,{pool,route});
   const crmReads = requestLimit(pool, "practice:read", 240, 60_000);
   const crmWrites = requestLimit(pool, "practice:write", 100, 60_000);

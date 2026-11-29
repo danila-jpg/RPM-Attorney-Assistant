@@ -54,6 +54,10 @@
 .gov-command-label { color:var(--muted); font-family:monospace; }
 .gov-library-layout { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:var(--gov-gap); align-items:start; }
 .gov-library-layout > * { min-width:0; }
+.rp-source-editor { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+.rp-line > input { flex:1 1 13rem; width:auto; }
+.rp-line > select { width:auto; }
+.rp-studio .gov-command-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
 .gov-library-layout .government-grid { grid-template-columns:1fr; gap:.5rem; }
 .gov-library-layout .gov-tool-card { grid-template-columns:auto minmax(0,1fr); align-items:center; padding:.55rem; }
 .gov-library-layout .gov-tool-card button { margin:0; justify-self:start; text-align:start; }

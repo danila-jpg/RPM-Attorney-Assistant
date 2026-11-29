@@ -105,6 +105,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { messages } = payload;
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
+    if (messages[0].content.startsWith("Пиши исключительно игровые")) {
+      return Response.json({choices:[{message:{content:"/mee положил бланк на стол"}}]});
+    }
     if (messages[0].content.startsWith("Ты готовишь учебный")) {
       return Response.json({ choices: [{ message: { content: "## Введение\nДемонстрационная лекция." } }] });
     }
@@ -372,6 +375,24 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const rpEndpoint = "/api/workspace/roleplay";
+  const rpData = {title:"Fixture RP",description:"",category:"",roles:[],icon:"",source:"",order:0,
+    male:[{type:"mee",text:"положил бланк"}],female:[{type:"mee",text:"положила бланк"}],universal:[]};
+  const privateRp = await send(rpEndpoint,{method:"POST",cookie,body:{data:rpData}});
+  assert.equal(privateRp.status,201);
+  assert.ok((await send(rpEndpoint,{cookie})).data.some(item => item.id === privateRp.data.id));
+  assert.ok(!(await send(rpEndpoint,{cookie:owner.cookie})).data.some(item => item.id === privateRp.data.id));
+  assert.equal((await send(rpEndpoint+"/"+privateRp.data.id+"/history",{cookie:owner.cookie})).status,404);
+  assert.equal((await send(rpEndpoint,{method:"POST",cookie,body:{data:rpData,shared:true}})).status,403);
+  const sharedRp = await send(rpEndpoint,{method:"POST",cookie:owner.cookie,body:{data:rpData,shared:true}});
+  assert.equal(sharedRp.status,201);
+  assert.ok((await send(rpEndpoint,{cookie})).data.some(item => item.id === sharedRp.data.id));
+  assert.equal((await send(rpEndpoint+"/"+sharedRp.data.id,{method:"PUT",cookie:owner.cookie,
+    body:{data:rpData,shared:true,archived:true,revision:1}})).status,200);
+  assert.ok(!(await send(rpEndpoint,{cookie})).data.some(item => item.id === sharedRp.data.id));
+  const generatedRp = await send(rpEndpoint+"/generate",{method:"POST",cookie,body:{mode:"create",prompt:"Заполнить игровой бланк"}});
+  assert.equal(generatedRp.status,200);
+  assert.equal(generatedRp.data.text,"/mee положил бланк на стол");
   const usageUrl = "/api/workspace/practice/usage";
   assert.equal((await send(usageUrl, { cookie: customer.cookie })).status, 403);
   const practiceUsage = await send(usageUrl, { cookie: owner.cookie });
@@ -1273,6 +1294,21 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       const governmentNav = buyerPage.locator("#governmentNavigation");
       await governmentNav.getByRole("link",{name:"RP-отыгровки",exact:true}).click();
       const government = buyerPage.locator("#governmentContent");
+      const studio = government.locator(".rp-studio").first();
+      await studio.getByRole("button",{name:"+ Добавить отыгровку",exact:true}).click();
+      await studio.getByLabel("Название",{exact:true}).fill("Проверка личной отыгровки");
+      await studio.getByRole("button",{name:"Добавить строку",exact:true}).click();
+      await studio.getByLabel("Тип строки 1").selectOption("mee");
+      await studio.getByLabel("Текст строки 1").fill("кладёт бланк на стол");
+      await studio.getByRole("button",{name:"Предварительный просмотр",exact:true}).click();
+      await studio.locator("pre").getByText("/mee кладёт бланк на стол",{exact:true}).waitFor();
+      await studio.getByRole("button",{name:"Сохранить отыгровку",exact:true}).click();
+      await studio.getByText("Сохранено.",{exact:true}).waitFor();
+      await buyerPage.reload();
+      await studio.getByText("Проверка личной отыгровки",{exact:true}).click();
+      await studio.getByRole("button",{name:"Копировать всю последовательность",exact:true}).click();
+      await studio.getByText("Скопировано.",{exact:true}).waitFor();
+      assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),"/mee кладёт бланк на стол");
       const roleplayText = government.getByLabel("Редактируемая отыгровка");
       const maleCommands = await roleplayText.inputValue();
       assert.match(maleCommands,/^\/me вынул из ящика/u);

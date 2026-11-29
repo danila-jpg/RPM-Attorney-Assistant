@@ -1,6 +1,6 @@
 .rpm-shell { --sidebar-width: 244px; --topbar-height: 66px; }
 .rpm-shell.rpm-collapsed { --sidebar-width: 74px; }
-#rpmSidebar { position: fixed; inset: 0 auto 0 0; z-index: 12; width: var(--sidebar-width); display: flex; flex-direction: column; background: var(--theme-sidebar,var(--nav)); border-right: 1px solid var(--border); transition: width 200ms, transform 200ms; }
+#rpmSidebar { position: fixed; inset: 0 auto 0 0; z-index: 12; width: var(--sidebar-width); display: flex; flex-direction: column; background: var(--theme-sidebar,var(--nav)); border-right: 1px solid var(--border); transition: transform 200ms; }
 :root[data-palette="midnight-purple"] #rpmSidebar { background: var(--nav); }
 .rpm-brand { display: flex; align-items: center; padding: 16px 13px; gap: 9px; min-height: var(--topbar-height); border-bottom: 1px solid var(--border); }
 .rpm-brand > span,.rpm-stat-icon,.rpm-empty-icon { display: grid; place-items: center; min-width: 34px; min-height: 34px; border-radius: var(--rpm-radius); background: var(--nav-active); color: var(--theme-link,var(--accent-hover)); }
@@ -35,7 +35,7 @@
 .rpm-profile-menu :is(a,button) { display: block; width: 100%; padding: 9px 10px; border: 0; background: none; color: var(--text); text-decoration: none; text-align: start; border-radius: var(--rpm-radius); cursor: pointer; font-size: .875rem; }
 .rpm-profile-menu :is(a,button):hover { background: var(--panel2); }
 .rpm-profile-menu p:empty { display: none; }
-#rpmContent { max-width: none; margin: 0 0 0 var(--sidebar-width); min-width: 0; padding: clamp(16px,3vw,44px); transition: margin-left 200ms; }
+#rpmContent { max-width: none; margin: 0 0 0 var(--sidebar-width); min-width: 0; padding: clamp(16px,3vw,44px); }
 #rpmContent > .tab { max-width: 1520px; margin-inline: auto; min-width: 0; }
 #rpmContent > .tab.active { animation: rpm-enter 180ms ease-out; }
 @keyframes rpm-enter { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: none; } }

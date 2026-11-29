@@ -3,6 +3,7 @@ import { openCrmDraft } from "./government-crm.js";
 import { favoriteControl } from "./workspace-personal.js";
 import { addIcon } from "./rpm-shell.js";
 import { parseGovernmentCommands } from "./government-templates.js";
+import { roleplayStudio } from "./roleplay-studio.js";
 import { getGovernmentLinks, governmentExternalLink } from "./government-links.js";
 
 const navigation = byId("governmentNavigation");
@@ -324,10 +325,12 @@ async function roleplay(identity, selected, saved = false, onFavorite = () => {}
     card.append(grid);
   }
   const preview = field(card, "Редактируемая отыгровка", node("textarea", null, { maxlength: "5000", readonly: "" }));
+  if (!identity) preview.parentElement.classList.add("rp-source-editor");
   const commands = node("ol", null, { class: "gov-command-list", "aria-label": "Предпросмотр команд" });
   const status = node("p", null, { role: "status" });
   const edit = action("Редактировать", () => {
     preview.readOnly = !preview.readOnly;
+    if (!identity) preview.parentElement.classList.toggle("rp-source-editor",preview.readOnly);
     edit.textContent = preview.readOnly ? "Редактировать" : "Завершить редактирование";
     if (!preview.readOnly) preview.focus();
   });
@@ -449,12 +452,14 @@ async function roleplayLibrary() {
   search.addEventListener("input",filterResults);
   filter.addEventListener("change",filterResults);
   browser.append(node("h3","Недавно использованные"),recentList,results);
+  const outer = node("div",null,{class:"government-tools"});
+  outer.append(roleplayStudio(),view,roleplayStudio(true,true));
   view.append(browser,editor);
   filterResults();
   const initial = available.find(doc => doc.id === documents.roleplay) || available[0];
   if (initial) await open(initial);
   else editor.append(node("p","В библиотеке пока нет исходных шаблонов.",{class:"gov-empty"}));
-  return view;
+  return outer;
 }
 const recentRoleplay = new Map();
 

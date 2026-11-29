@@ -1,6 +1,6 @@
 {
   "name": "rpm-attorney-assistant",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "type": "module",
   "scripts": {
     "start": "node server.js",
