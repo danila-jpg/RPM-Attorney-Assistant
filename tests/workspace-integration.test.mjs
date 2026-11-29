@@ -105,6 +105,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { messages } = payload;
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
+    if (messages[0].content.startsWith("Ты готовишь учебный")) {
+      return Response.json({ choices: [{ message: { content: "## Введение\nДемонстрационная лекция." } }] });
+    }
     if (messages[0].content.startsWith("Проверь одежду RP-персонажа")) {
       const { outfit } = JSON.parse(modelContext);
       const quote = outfit === "fixture-unknown" ? "Вымышленное правило." : "ЗАПРЕЩЕНЫ ПЛАЩИ";
@@ -1224,13 +1227,15 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
     const browser = await chromium.launch({ executablePath: process.env.WORKSPACE_TEST_BROWSER, headless: true });
     try {
-      const buyerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const buyerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ["clipboard-read","clipboard-write"] });
       const buyerCookies = new Map(`${customerDeviceCookie}; ${customerAgain.cookie}`.split("; ").filter(Boolean).map(cookie => {
         const split = cookie.indexOf("=");
         return [cookie.slice(0,split),cookie.slice(split + 1)];
       }));
       await buyerContext.addCookies([...buyerCookies].map(([name,value]) => ({ url: origin,name,value })));
       const buyerPage = await buyerContext.newPage();
+      const governmentErrors = [];
+      buyerPage.on("pageerror", error => governmentErrors.push(error.message));
       await buyerPage.goto(origin + "/app/account.html");
       await buyerPage.getByRole("link", { name: "Адвокатская практика", exact: true }).click();
       await buyerPage.locator("#practiceOverviewMetrics").getByRole("heading", { name: "Доход за период" }).waitFor();
@@ -1242,6 +1247,35 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await buyerPage.getByLabel("Название, статья или фраза").fill("Устав Мэрии");
       await buyerPage.locator("#governmentContent [role=status]").getByRole("link", { name: "Устав Мэрии", exact: true }).waitFor();
       const governmentNav = buyerPage.locator("#governmentNavigation");
+      await governmentNav.getByRole("link",{name:"RP-отыгровки",exact:true}).click();
+      const government = buyerPage.locator("#governmentContent");
+      const roleplayText = government.getByLabel("Редактируемая отыгровка");
+      const maleCommands = await roleplayText.inputValue();
+      assert.match(maleCommands,/^\/me вынул из ящика/u);
+      assert.equal(maleCommands.split("\n").length,3);
+      await government.getByLabel("Вариант").selectOption("female");
+      const femaleCommands = await roleplayText.inputValue();
+      assert.match(femaleCommands,/^\/me вынула из ящика/u);
+      assert.equal(femaleCommands.split("\n").length,3);
+      await government.getByRole("button",{name:"Копировать команду 1",exact:true}).click();
+      await government.getByText("Скопировано.",{exact:true}).waitFor();
+      assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),femaleCommands.split("\n")[0]);
+      await government.getByRole("button",{name:"Копировать всю отыгровку"}).click();
+      await buyerPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text.replace(/\r\n/g,"\n") === expected),femaleCommands);
+      await government.getByRole("button",{name:"Редактировать",exact:true}).click();
+      await roleplayText.fill("/me тест редактора");
+      await government.getByRole("button",{name:"Восстановить шаблон"}).click();
+      assert.equal(await roleplayText.inputValue(),femaleCommands);
+      await governmentNav.getByRole("link",{name:"Устав Мэрии",exact:true}).click();
+      await government.getByLabel("Поиск по Уставу").fill("Приём граждан");
+      await government.getByRole("heading",{name:"Статья 16. Приём граждан"}).waitFor();
+      assert.equal(await government.locator(".gov-reader details").count(),13);
+      assert.equal(await government.locator(".gov-provision h3").count(),30);
+      await governmentNav.getByRole("link",{name:"Дресс-код",exact:true}).click();
+      await government.getByLabel("Одежда RP-персонажа").fill("Плащ");
+      await government.getByLabel("Когда и где").selectOption("work");
+      await government.getByRole("button",{name:"Проверить",exact:true}).click();
+      await government.getByRole("heading",{name:"Запрещено",exact:true}).waitFor();
       await governmentNav.getByRole("link", { name: "Помощник по УДО" }).click();
       const stars = buyerPage.getByLabel("Количество звёзд");
       for (const [index, price] of ["7 000","14 000","21 000","84 000","105 000"].entries()) {
@@ -1267,6 +1301,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await buyerPage.goto(origin + "/?tab=government&section=parole");
       await buyerPage.locator("#governmentContent").getByLabel("Количество звёзд").waitFor();
       await governmentNav.getByRole("link", { name: "Удостоверение", exact: true }).click();
+      assert.match(await buyerPage.getByLabel("Редактируемая отыгровка").inputValue(), /продемонстрировал его/u);
       await buyerPage.getByLabel("RP-имя и фамилия").fill("Fixture Name");
       await buyerPage.getByLabel("Вариант").selectOption("female");
       assert.match(await buyerPage.getByLabel("Редактируемая отыгровка").inputValue(), /продемонстрировала[\s\S]*Fixture Name/u);
@@ -1284,15 +1319,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await buyerPage.goto(origin + "/?tab=government&section=attestation");
       await buyerPage.getByRole("link", { name: "Пройти официальную аттестацию" }).first().waitFor();
       assert.ok(await buyerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Government @ 390");
-      if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
-        await buyerPage.screenshot({ path: ".workspace-test/government-attestations.png", fullPage: true });
-        await governmentNav.getByRole("link", { name: "Government Assistant", exact: true }).click();
-        await buyerPage.getByRole("heading", { name: "RPM Government Assistant", exact: true }).waitFor();
-        await buyerPage.screenshot({ path: ".workspace-test/government-assistant.png", fullPage: true });
-      }
-      await governmentNav.getByRole("link", { name: "Конструктор лекций" }).click();
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await buyerPage.screenshot({ path: ".workspace-test/government-attestations.png", fullPage: true });
+      await governmentNav.getByRole("link", { name: "Government AI", exact: true }).click();
+      await government.getByLabel("Вопрос по государственной службе RPM").fill("Устав Мэрии, глава VI, статья 16");
+      await government.getByRole("button",{name:"Спросить Government Assistant"}).click();
+      await government.getByRole("link",{name:/Статья 16|статья 16/u}).waitFor();
+      await governmentNav.getByRole("link", { name: "AI Lecture Studio" }).click();
       await buyerPage.getByLabel("Название", { exact: true }).fill("Лекция браузерной проверки");
       await buyerPage.getByLabel("Тема", { exact: true }).fill("Государственная служба");
+      await government.getByRole("button",{name:"Создать черновик ИИ"}).click();
+      await buyerPage.waitForFunction(() => document.querySelector('[aria-label="Текст лекции"]')?.value.includes("Демонстрационная лекция."));
       await buyerPage.getByLabel("Режим подготовки").selectOption("official");
       assert.equal(await buyerPage.getByRole("button", { name: "Создать черновик ИИ" }).isVisible(), false);
       await buyerPage.getByLabel("Правовая ссылка для сверки").fill("Устав Мэрии, глава VI, статья 16");
@@ -1307,6 +1343,21 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await prompter.getByRole("button", { name: "Закрыть" }).click();
       await prompter.waitFor({ state: "hidden" });
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) await buyerPage.screenshot({ path: ".workspace-test/lecture-studio.png", fullPage: true });
+      const destinations = await governmentNav.getByRole("link").evaluateAll(anchors => anchors.map(a => a.getAttribute("href")));
+      for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]) {
+        await buyerPage.setViewportSize({ width,height });
+        for (const href of destinations) {
+          await governmentNav.locator(`a[href="${href}"]`).click();
+          await government.locator("h2").first().waitFor();
+          assert.equal(await governmentNav.locator('[aria-current="page"]').getAttribute("href"),href);
+          assert.ok(await buyerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Government ${href} @ ${width}`);
+          if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
+            const section = new URL(href,origin).searchParams.get("section");
+            await buyerPage.screenshot({ path:`.workspace-test/gov-${section}-${width}.png`,fullPage:true,animations:"disabled" });
+          }
+        }
+      }
+      assert.deepEqual(governmentErrors,[]);
       await buyerContext.close();
       const context = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();

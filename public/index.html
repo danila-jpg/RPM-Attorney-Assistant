@@ -761,7 +761,7 @@
       <a class="nav-tab" href="/charters" data-section="library" aria-label="Документы" title="Документы"><span data-icon="files"></span><span class="rpm-nav-label">Документы</span></a>
       <button type="button" data-tab="history" aria-label="История дел" title="История дел"><span data-icon="history"></span><span class="rpm-nav-label">История дел</span></button>
       <button type="button" data-tab="clients" aria-label="Адвокатская практика" title="Адвокатская практика"><span data-icon="users"></span><span class="rpm-nav-label">Адвокатская практика</span></button>
-      <button type="button" data-tab="government" aria-label="Мэрия и государственная служба" title="Мэрия и государственная служба"><span data-icon="scale"></span><span class="rpm-nav-label">Мэрия и государственная служба</span></button>
+      <button type="button" data-tab="government" aria-label="Мэрия" title="Мэрия"><span data-icon="scale"></span><span class="rpm-nav-label">Мэрия</span></button>
       <a class="nav-tab" href="/training" data-section="training" data-tab="training" aria-label="RPM Training" title="RPM Training"><span data-icon="graduation"></span><span class="rpm-nav-label">RPM Training</span></a>
     </div>
     <div class="rpm-nav-group"><p>Законодательство</p>
@@ -836,8 +836,10 @@
   <section id="favorites" class="tab"><h1>Избранное</h1><div id="personalFavorites"></div></section>
   <section id="government" class="tab">
     <h1>Мэрия и государственная служба</h1>
-    <nav id="governmentNavigation" class="practice-actions panel" aria-label="Инструменты Мэрии"></nav>
-    <div id="governmentContent"></div>
+    <div class="gov-layout">
+      <nav id="governmentNavigation" aria-label="Инструменты Мэрии"></nav>
+      <div id="governmentContent"></div>
+    </div>
   </section>
   <section id="clients" class="tab">
     <h1>Адвокатская практика</h1>

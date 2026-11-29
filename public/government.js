@@ -1,6 +1,8 @@
 import { byId, element, request, sourceLink } from "./workspace-common.js";
 import { openCrmDraft } from "./government-crm.js";
 import { favoriteControl } from "./workspace-personal.js";
+import { addIcon } from "./rpm-shell.js";
+import { parseGovernmentCommands } from "./government-templates.js";
 
 const navigation = byId("governmentNavigation");
 const content = byId("governmentContent");
@@ -10,27 +12,36 @@ const documents = {
   lecture: "municipality-lecture"
 };
 const sections = [
-  ["home", "Главная", "⌂", "Поиск по материалам Мэрии и быстрый доступ к инструментам."],
-  ["charter", "Устав Мэрии", "▤", "13 глав и 30 статей. Редакция от 09.11.2026."],
+  ["home", "Обзор", "⌂", "Поиск по материалам Мэрии и быстрый доступ к инструментам."],
+  ["charter", "Устав Мэрии", "▤", "Оглавление, поиск по статьям и история редакций."],
   ["dress", "Дресс-код", "◇", "Правила одежды, аксессуаров и исключения."],
   ["identity", "Удостоверение", "▣", "Составьте RP-отыгровку предъявления удостоверения."],
   ["roleplay", "RP-отыгровки", "≡", "Команды оформления документов для УДО."],
   ["parole", "Помощник по УДО", "✓", "Тарифы, комиссия, ограничения и чек-лист оформления."],
   ["attestation", "Аттестации", "☷", "Официальные формы секретаря и председателя."],
-  ["assistant", "Government Assistant", "⚖", "Вопросы о госслужбе с проверяемыми ссылками."],
+  ["assistant", "Government AI", "⚖", "Вопросы о госслужбе с проверяемыми ссылками."],
   ["salary", "Заработные платы", "↗", "Таблица выплат и калькулятор игровых надбавок."],
-  ["lecture", "Конструктор лекций", "▤", "Учебные черновики, самостоятельная подготовка и телесуфлёр."],
+  ["lecture", "AI Lecture Studio", "▤", "Учебные черновики, самостоятельная подготовка и телесуфлёр."],
   ["families", "Регистрация семей", "◇", "Официальный список семей в Discord."],
   ["links", "Полезные ссылки", "↗", "Каналы Discord и формы официальных аттестаций."],
-  ["materials", "Внутренние материалы", "□", "Все семь источников, включая регламент лекций."]
+  ["materials", "Внутренние материалы", "□", "Источники Мэрии, включая регламент лекций."]
 ];
+const groups = [
+  ["Государственная служба", ["home","charter","dress","identity"]],
+  ["Рабочие инструменты", ["roleplay","parole","families","salary"]],
+  ["Обучение", ["attestation","lecture"]],
+  ["Справочные материалы", ["links","materials","assistant"]]
+];
+const icons = {home:"layout-dashboard",charter:"book",dress:"shield",identity:"user",roleplay:"message",parole:"scale",
+  families:"users",salary:"briefcase",attestation:"graduation",lecture:"microphone",links:"bookmark",materials:"files",assistant:"message"};
 const loaded = new Map();
+const recent = new Map();
 let activeVersion = 0;
 let activeSection;
 
 const node = element;
 const link = (label, href, attrs = {}) => node("a", label, { href, ...attrs });
-const externalLink = (label, href) => link(label, href, { target: "_blank", rel: "noopener noreferrer" });
+const externalLink = (label, href) => link(label, href, { target: "_blank", rel: "noopener noreferrer", class: "gov-button" });
 const getLinks = () => request("/api/workspace/government/links");
 const sectionUrl = section => "/?tab=government&section=" + section;
 const panel = title => {
@@ -75,24 +86,44 @@ function sources(docs) {
   const list = node("ul");
   for (const doc of docs) {
     const item = node("li");
-    item.append(link(doc.name, sourceLink(doc.id)), document.createTextNode(" · " + doc.revision));
+    const reference = link(doc.name, doc.id === documents.charter ? sectionUrl("charter") : sourceLink(doc.id));
+    reference.addEventListener("click", () => {
+      recent.delete(doc.id);
+      recent.set(doc.id, doc);
+    });
+    item.append(reference, node("small", doc.revision || ""));
     list.append(item);
   }
   return list;
 }
 async function home() {
   const wrapper = node("div", null, { class: "government-tools" });
+  const hero = node("section", null, { class: "gov-hero" });
+  hero.append(node("h2","Рабочее пространство Мэрии"),
+    node("p","Откройте нужное положение, подготовьте документы или продолжите обучение."));
+  const quick = node("div",null,{class:"gov-toolbar"});
+  for (const [id,label] of [["identity","Собрать удостоверение"],["parole","Рассчитать УДО"],["attestation","Аттестации"]]) {
+    const item = link(label,sectionUrl(id),{class:"gov-button"});
+    addIcon(item,icons[id]);
+    quick.append(item);
+  }
+  hero.append(quick);
   const search = panel("Поиск по материалам Мэрии");
   const term = field(search, "Название, статья или фраза", node("input", null, { type: "search", maxlength: "120" }));
   const results = node("div", null, { role: "status" });
   search.append(results);
   const grid = node("div", null, { class: "government-grid" });
-  grid.append(...sections.slice(1).map(([id,title,icon,description]) => {
-    const card = panel(icon + " " + title);
-    card.append(node("p", description), link("Открыть: " + title, sectionUrl(id)));
+  grid.append(...sections.slice(1).map(([id,title,,description]) => {
+    const card = link(null,sectionUrl(id),{class:"gov-tool-card"});
+    const icon = node("span",null,{class:"gov-icon"});
+    addIcon(icon,icons[id]);
+    card.append(icon,node("h3",title),node("p",description));
     return card;
   }));
-  const docs = await Promise.all((await materialCatalog()).map(doc => documentById(doc.id)));
+  const [docs, favorites, officialLinks] = await Promise.all([
+    materialCatalog().then(catalog => Promise.all(catalog.map(doc => documentById(doc.id)))),
+    request("/api/workspace/favorites").catch(() => null), getLinks().catch(() => null)
+  ]);
   term.addEventListener("input", () => {
     const query = term.value.trim().toLocaleLowerCase("ru");
     results.replaceChildren();
@@ -111,23 +142,94 @@ async function home() {
     }
   });
   const updates = panel("Последние материалы");
-  updates.append(sources([...docs].sort((a,b) => b.revision.localeCompare(a.revision)).slice(0, 3)));
-  wrapper.append(search, grid, updates);
+  updates.append(sources([...docs].sort((a,b) => (b.revision || "").localeCompare(a.revision || "")).slice(0, 3)));
+  const activity = node("div",null,{class:"government-grid"});
+  const opened = panel("Недавно открытые");
+  opened.append(recent.size ? sources([...recent.values()].reverse().slice(0,4)) :
+    node("p","Здесь появятся открытые в этом сеансе материалы.",{class:"gov-empty"}));
+  const saved = panel("Избранные материалы");
+  const items = favorites?.filter(item => docs.some(doc => item.target?.split(":")[0] === doc.id)) || [];
+  for (const item of items.slice(0,5)) saved.append(link(item.title,item.href));
+  if (!items.length) saved.append(node("p",favorites ? "Добавьте Устав или его положения в избранное." :
+    "Не удалось загрузить избранное.",{class:"gov-empty"}));
+  const official = panel("Официальные ссылки");
+  for (const item of officialLinks?.filter(item => ["secretary","chair","parole-blacklist","families"].includes(item.key)) || []) {
+    official.append(externalLink(item.label,item.url));
+  }
+  if (!officialLinks?.length) official.append(node("p","Официальные ссылки пока недоступны.",{class:"gov-empty"}));
+  activity.append(opened,saved,updates,official);
+  wrapper.append(hero,search,grid,activity);
   return wrapper;
 }
-async function sourcePanel(id) {
-  const doc = await documentById(id);
+async function charterView() {
+  const id = documents.charter;
+  const [doc, favorites] = await Promise.all([documentById(id), request("/api/workspace/favorites").catch(() => [])]);
+  recent.delete(id);
+  recent.set(id, doc);
+  const saved = new Set(favorites.map(item => item.target));
   const card = panel(doc.name);
   const status = node("p",null,{role:"status"});
-  card.append(node("p", doc.revision + " · " + doc.source),
-    link("Открыть в библиотеке и найти положение", sourceLink(id)),
-    favoriteControl("document",id,status),status);
+  const chapters = [];
+  for (const entry of doc.structure) {
+    if (entry.kind === "chapter") chapters.push({ heading:entry, entries:[] });
+    else chapters.at(-1)?.entries.push(entry);
+  }
+  const toc = node("div",null,{class:"gov-toc","aria-label":"Оглавление"});
+  const reader = node("div",null,{class:"gov-reader"});
+  const search = field(card,"Поиск по Уставу",node("input",null,{type:"search",maxlength:120}));
+  const jump = field(card,"Перейти к статье",select([["","Выберите статью"], ...doc.structure
+    .filter(e => e.kind === "article").map(e => [e.id,e.title])]));
+  const entries = new Map();
+  for (const { heading, entries: provisions } of chapters) {
+    const chapter = node("details",null,{class:"gov-chapter"});
+    chapter.append(node("summary",heading.title));
+    const control = action("Глава " + heading.number,() => { chapter.open = true; chapter.scrollIntoView({block:"nearest"}); });
+    toc.append(control);
+    for (const entry of provisions) {
+      const article = node("article",null,{class:"gov-provision",id:"gov-" + entry.id});
+      const headingTag = entry.kind === "article" ? "h3" : "h4";
+      const text = entry.text.startsWith(entry.title) ? entry.text.slice(entry.title.length).trimStart() : entry.text;
+      article.append(node(headingTag,entry.title),node("div",text,{class:"government-source"}));
+      const tools = node("div",null,{class:"gov-toolbar"});
+      tools.append(action("Копировать положение",() => copy(entry.text,status)),
+        favoriteControl("charter",id+":"+entry.id,status,saved.has(id+":"+entry.id)), link("Ссылка в библиотеке",sourceLink(id,entry.id)));
+      article.append(tools);
+      entries.set(entry.id,{article,chapter,text:entry.text});
+      chapter.append(article);
+    }
+    reader.append(chapter);
+  }
+  reader.firstElementChild?.setAttribute("open","");
+  jump.addEventListener("change",() => {
+    const target = entries.get(jump.value);
+    if (!target) return;
+    if (search.value) { search.value = ""; search.dispatchEvent(new Event("input")); }
+    target.chapter.open = true;
+    target.article.scrollIntoView({block:"start"});
+  });
+  const filterStatus = node("p",null,{class:"gov-empty",role:"status"});
+  filterStatus.hidden = true;
+  search.addEventListener("input",() => {
+    const query = search.value.trim().toLocaleLowerCase("ru");
+    let matches = 0;
+    for (const { article,text } of entries.values()) {
+      article.hidden = !text.toLocaleLowerCase("ru").includes(query);
+      if (!article.hidden) matches++;
+    }
+    for (const chapter of reader.children) {
+      chapter.hidden = Boolean(query) && !Array.from(chapter.querySelectorAll(".gov-provision")).some(article => !article.hidden);
+      if (query && !chapter.hidden) chapter.open = true;
+    }
+    filterStatus.hidden = matches > 0;
+    filterStatus.textContent = "По этому запросу положений не найдено.";
+  });
+  const history = node("details",null,{class:"gov-chapter"});
+  history.append(node("summary","История редакций"), doc.history.length ? sources(doc.history) :
+    node("p","В библиотеке доступна одна редакция.",{class:"gov-empty"}));
+  const tools = node("div",null,{class:"gov-toolbar"});
+  tools.append(favoriteControl("document",id,status,saved.has(id)),link("Открыть в библиотеке",sourceLink(id)));
+  card.append(node("p","Редакция · " + doc.revision),tools,status,toc,filterStatus,reader,history);
   return card;
-}
-function variantCommands(text, feminine) {
-  const marker = feminine ? "Женский вариант" : "Мужской вариант";
-  const block = text.split(marker)[1]?.split(/Женский вариант|‼️/u)[0] || "";
-  return block.split(/\r?\n/).map(line => line.trim()).filter(line => /^\/(me|do)\s/u.test(line));
 }
 async function dressCode() {
   const doc = await documentById(documents.dress);
@@ -207,6 +309,7 @@ function assistant() {
 }
 async function roleplay(identity) {
   const doc = await documentById(identity ? documents.identity : documents.roleplay);
+  const originals = parseGovernmentCommands(doc.fullText);
   const card = panel(identity ? "Конструктор удостоверения" : "Оформление документов для УДО");
   card.append(node("p", "Используйте игровые данные. Команды копируются для ручного ввода."));
   const variant = field(card, "Вариант", select([["male","Мужской"],["female","Женский"]]));
@@ -219,15 +322,26 @@ async function roleplay(identity) {
     inputs[1].value = "Правительство";
     card.append(grid);
   }
-  const preview = field(card, "Редактируемая отыгровка", node("textarea", null, { maxlength: "5000" }));
-  const commands = node("div", null, { class: "practice-actions" });
+  const preview = field(card, "Редактируемая отыгровка", node("textarea", null, { maxlength: "5000", readonly: "" }));
+  const commands = node("ol", null, { class: "gov-command-list", "aria-label": "Предпросмотр команд" });
   const status = node("p", null, { role: "status" });
+  const edit = action("Редактировать", () => {
+    preview.readOnly = !preview.readOnly;
+    edit.textContent = preview.readOnly ? "Редактировать" : "Завершить редактирование";
+    if (!preview.readOnly) preview.focus();
+  });
   function renderControls() {
-    commands.replaceChildren(...preview.value.split(/\r?\n/).filter(line => line.trim()).map((command, index) =>
-      action("Копировать команду " + (index + 1), () => copy(command, status))));
+    const lines = preview.value.split(/\r?\n/u).filter(line => line.trim());
+    commands.replaceChildren(...lines.map((command, index) => {
+      const item = node("li");
+      item.append(node("span", (index + 1) + " · " + (command.match(/^\/(me|do)\b/u)?.[0] || "Строка"), { class: "gov-command-label" }),
+        node("p", command), action("Копировать команду " + (index + 1), () => copy(command, status)));
+      return item;
+    }));
+    copyAll.disabled = save.disabled = !lines.length;
   }
   function generate() {
-    const commands = variantCommands(doc.fullText, variant.value === "female");
+    const commands = [...(originals[variant.value] || [])];
     if (identity && commands.length === 3) {
       const [name, organization, position, date, department, departmentRole, branch] = inputs.map(input => input.value.trim());
       commands[1] = commands[1].replace(/ИФ: -+/u, () => "ИФ: " + (name || "-----"))
@@ -239,6 +353,7 @@ async function roleplay(identity) {
       if (branch) commands[2] += " | Ветвь: " + branch;
     }
     preview.value = commands.join("\n");
+    status.textContent = commands.length ? "" : "Для этого варианта команды не найдены. Сверьте загруженный исходный шаблон.";
     renderControls();
   }
   preview.addEventListener("input", renderControls);
@@ -255,7 +370,10 @@ async function roleplay(identity) {
     } catch (error) { status.textContent = error.message; }
     finally { save.disabled = false; }
   });
-  card.append(commands, action("Копировать всю отыгровку", () => copy(preview.value, status)),save,
+  const copyAll = action("Копировать всю отыгровку", () => copy(preview.value, status));
+  const toolbar = node("div", null, { class: "gov-toolbar" });
+  toolbar.append(edit, action("Восстановить шаблон", generate), copyAll, save);
+  card.append(toolbar, commands,
     link("Мои сохранённые документы", "/?tab=clients&practice=documents"),
     favoriteControl("document",doc.id,status),status, link("Исходный шаблон", sourceLink(doc.id)));
   generate();
@@ -426,26 +544,42 @@ async function families() {
   return card;
 }
 const render = {
-  home, charter: () => sourcePanel(documents.charter), dress: dressCode,
+  home, charter: charterView, dress: dressCode,
   identity: () => roleplay(true), roleplay: () => roleplay(false), parole, attestation: attestations, salary, materials,
   links: usefulLinks, families, assistant, lecture: async () => (await import("./lecture-studio.js")).lectureStudio()
 };
 export async function openView(url) {
-  const version = ++activeVersion;
   const name = url.searchParams.get("section");
   const section = Object.hasOwn(render, name) ? name : "home";
   if (section === activeSection) return;
+  const version = ++activeVersion;
   activeSection = section;
-  navigation.replaceChildren(...sections.map(([id, title]) => link(title, sectionUrl(id),
-    id === section ? { "aria-current": "page" } : {})));
-  content.replaceChildren(node("p", "Загрузка раздела…", { role: "status" }));
+  if (!navigation.childElementCount) navigation.replaceChildren(...groups.map(([title,ids]) => {
+    const group = node("section",null,{class:"gov-nav-group"});
+    group.append(node("h2",title));
+    for (const id of ids) {
+      const item = link(sections.find(entry => entry[0] === id)[1],sectionUrl(id));
+      addIcon(item,icons[id]);
+      group.append(item);
+    }
+    return group;
+  }));
+  for (const item of navigation.querySelectorAll("a")) {
+    if (item.getAttribute("href") === sectionUrl(section)) item.setAttribute("aria-current","page");
+    else item.removeAttribute("aria-current");
+  }
+  const skeleton = node("div",null,{class:"gov-skeleton",role:"status","aria-label":"Загрузка раздела"});
+  skeleton.append(node("span"),node("span"),node("span"));
+  content.setAttribute("aria-busy","true");
+  content.replaceChildren(skeleton);
   try {
     const view = await render[section]();
     if (version === activeVersion) content.replaceChildren(view);
   } catch (error) {
     if (version === activeVersion) {
       activeSection = undefined;
-      content.replaceChildren(node("p", error.message, { role: "status" }));
+      content.replaceChildren(node("p", error.message, { role: "status", class:"gov-empty" }),
+        action("Повторить загрузку", () => openView(url)));
     }
-  }
+  } finally { if (version === activeVersion) content.removeAttribute("aria-busy"); }
 }

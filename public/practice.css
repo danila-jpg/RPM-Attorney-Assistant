@@ -1,6 +1,7 @@
 .practice-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
 .practice-actions [aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .practice-actions > * { min-width: 0; max-width: 100%; }
+.practice-quick-actions button { overflow-wrap:anywhere; }
 #clients > div { min-width: 0; }
 #clients .panel { border-color: var(--border); }
 #practiceMetrics .panel { border-inline-start: 3px solid var(--accent); }
