@@ -2,7 +2,8 @@ import { element as el,request } from "./workspace-common.js";
 
 const endpoint = "/api/workspace/roleplay";
 const variants = [["male","Мужской"],["female","Женский"],["universal","Универсальный"]];
-const types = [["speech","Реплика"],["me","/me"],["mee","/mee"],["do","/do"],["try","/try"],["n","/n"],["command","Игровая команда"],["text","Текст"]];
+const commands = ["me","mee","do","todo","try","shout","n"];
+const types = [["speech","Реплика"],...commands.map(key => [key,"/"+key]),["command","Игровая команда"],["text","Текст"]];
 const modes = [["create","Создать"],["improve","Улучшить"],["grammar","Проверить грамматику"],["natural","Сделать естественнее"],["male","Мужской вариант"],["female","Женский вариант"],["shorten","Сократить"],["alternative","Альтернатива"]];
 const button = (label,action) => {
   const item = el("button",label,{type:"button",class:"secondary"});
@@ -21,9 +22,9 @@ function field(parent,label,control) {
   parent.append(wrapper);
   return control;
 }
-const format = line => ["me","mee","do","try","n"].includes(line.type) ? "/" + line.type + " " + line.text : line.text;
+const format = line => commands.includes(line.type) ? "/" + line.type + " " + line.text : line.text;
 const parse = line => {
-  const parts = line.match(/^\/(me|mee|do|try|n)\s+(.+)/u);
+  const parts = line.match(/^\/(me|mee|do|todo|try|shout|n)\s+(.+)/u);
   return parts ? {type:parts[1],text:parts[2]} : {type:line.startsWith("/") ? "command" : "text",text:line};
 };
 const defaults = () => ({title:"",description:"",category:"",roles:[],source:"",icon:"",order:0,male:[],female:[],universal:[],favorite:false});
@@ -50,6 +51,10 @@ export function roleplayStudio(shared = false, readOnly = false) {
     render();
   }
   function fail(error) { status.textContent = error.message; }
+  function closeEditor() {
+    editor.hidden = true;
+    editor.replaceChildren();
+  }
   async function copy(value) {
     try { await navigator.clipboard.writeText(value); status.textContent = "Скопировано."; }
     catch { status.textContent = "Буфер обмена недоступен."; }
@@ -70,7 +75,7 @@ export function roleplayStudio(shared = false, readOnly = false) {
       const preview = el("ol",null,{class:"gov-command-list"});
       function previewLines() {
         preview.replaceChildren(...(item.data[variant.value] || []).map(line => {
-          const row = el("li");
+          const row = el("li",null,{"data-rp-type":line.type});
           row.append(el("span",format(line)),button("Копировать",() => copy(format(line))));
           return row;
         }));
@@ -122,12 +127,16 @@ export function roleplayStudio(shared = false, readOnly = false) {
     function draw() {
       const entries = data[current.value];
       lines.replaceChildren(...entries.map((line,index) => {
-        const row = el("div",null,{class:"gov-toolbar rp-line"});
+        const row = el("div",null,{class:"gov-toolbar rp-line","data-rp-type":line.type});
         const type = select(types);
         type.value=line.type;
         type.setAttribute("aria-label","Тип строки "+(index+1));
         const value = el("input",null,{maxlength:1600,value:line.text,"aria-label":"Текст строки "+(index+1)});
-        type.addEventListener("change",() => { line.type=type.value; output.hidden=true; });
+        type.addEventListener("change",() => {
+          if (type.value === "todo" && !line.text.includes(" : ")) line.text += " : ";
+          line.type=type.value;
+          draw();
+        });
         value.addEventListener("input",() => { line.text=value.value; output.hidden=true; });
         function move(step) {
           const other=index+step;
@@ -135,7 +144,19 @@ export function roleplayStudio(shared = false, readOnly = false) {
           [entries[index],entries[other]]=[entries[other],entries[index]];
           draw();
         }
-        row.append(type,value,button("↑",() => move(-1)),button("↓",() => move(1)),
+        row.append(type);
+        if (line.type === "todo") {
+          const [,action = line.text,speech = ""] = line.text.match(/^(.*?) : (.*)$/u) || [];
+          const actionField = field(row,"Действие строки "+(index+1),el("input",null,{maxlength:798,value:action}));
+          const speechField = field(row,"Реплика строки "+(index+1),el("input",null,{maxlength:798,value:speech}));
+          const updateTodo = () => {
+            line.text=actionField.value.trim()+" : "+speechField.value.trim();
+            output.hidden=true;
+          };
+          actionField.addEventListener("input",updateTodo);
+          speechField.addEventListener("input",updateTodo);
+        } else row.append(value);
+        row.append(button("↑",() => move(-1)),button("↓",() => move(1)),
           button("Убрать строку",() => { entries.splice(index,1); draw(); }));
         return row;
       }));
@@ -161,12 +182,12 @@ export function roleplayStudio(shared = false, readOnly = false) {
     ai.append(generate);
     const submit = button(shared ? "Опубликовать для покупателей" : "Сохранить отыгровку",async () => {
       submit.disabled=true;
-      try { await save(data,item,item?.archived || false); editor.hidden=true; await load(); status.textContent="Сохранено."; }
+      try { await save(data,item,item?.archived || false); closeEditor(); await load(); status.textContent="Сохранено."; }
       catch (error) { fail(error); } finally { submit.disabled=false; }
     });
     editor.append(lines,button("Добавить строку",() => { data[current.value].push({type:"speech",text:""}); draw(); }),
       button("Предварительный просмотр",() => { output.textContent=data[current.value].map(format).join("\n") || "Вариант пуст."; output.hidden=false; }),
-      output,ai,submit,button("Закрыть редактор",() => { editor.hidden=true; }));
+      output,ai,submit,button("Закрыть редактор",closeEditor));
     draw();
   }
   if (!readOnly) toolbar.append(button("+ Добавить отыгровку",() => edit(null)),scope);

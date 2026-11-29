@@ -58,6 +58,14 @@
 .rp-line > input { flex:1 1 13rem; width:auto; }
 .rp-line > select { width:auto; }
 .rp-studio .gov-command-list li { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; }
+[data-rp-type] { border-inline-start:3px solid var(--rp-command-accent,transparent); padding-inline-start:.65rem; }
+[data-rp-type="me"], [data-rp-type="mee"] { --rp-command-accent:#a855f7; }
+[data-rp-type="do"] { --rp-command-accent:#38a4e8; }
+[data-rp-type="todo"] { --rp-command-accent:#19a99a; }
+[data-rp-type="try"] { --rp-command-accent:#ed8b27; }
+[data-rp-type="shout"] { --rp-command-accent:#d7ad17; }
+[data-rp-type="n"] { --rp-command-accent:#8793a3; }
+[data-rp-type="command"] { --rp-command-accent:#39a35d; }
 .gov-library-layout .government-grid { grid-template-columns:1fr; gap:.5rem; }
 .gov-library-layout .gov-tool-card { grid-template-columns:auto minmax(0,1fr); align-items:center; padding:.55rem; }
 .gov-library-layout .gov-tool-card button { margin:0; justify-self:start; text-align:start; }

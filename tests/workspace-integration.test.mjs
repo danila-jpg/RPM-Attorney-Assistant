@@ -105,8 +105,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const { messages } = payload;
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
-    if (messages[0].content.startsWith("Пиши исключительно игровые")) {
-      return Response.json({choices:[{message:{content:"/mee положил бланк на стол"}}]});
+    if (messages[0].content.startsWith("Пиши игровые RP-тексты")) {
+      assert.ok(messages[0].content.includes("не выдавай неподтверждённые действия"));
+      return Response.json({choices:[{message:{content:"/todo Кивнув : Проходите."}}]});
     }
     if (messages[0].content.startsWith("Ты готовишь учебный")) {
       return Response.json({ choices: [{ message: { content: "## Введение\nДемонстрационная лекция." } }] });
@@ -392,7 +393,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.ok(!(await send(rpEndpoint,{cookie})).data.some(item => item.id === sharedRp.data.id));
   const generatedRp = await send(rpEndpoint+"/generate",{method:"POST",cookie,body:{mode:"create",prompt:"Заполнить игровой бланк"}});
   assert.equal(generatedRp.status,200);
-  assert.equal(generatedRp.data.text,"/mee положил бланк на стол");
+  assert.equal(generatedRp.data.text,"/todo Кивнув : Проходите.");
   const usageUrl = "/api/workspace/practice/usage";
   assert.equal((await send(usageUrl, { cookie: customer.cookie })).status, 403);
   const practiceUsage = await send(usageUrl, { cookie: owner.cookie });
@@ -471,7 +472,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const imported = catalog.filter(doc => ["charter", "oath", "policy"].includes(doc.type));
   assert.equal(imported.length, 9);
   assert.equal(catalog.filter(doc => doc.organization === "Мэрия" && !doc.id.startsWith("municipality-rp-")).length, 7);
-  assert.equal(catalog.filter(doc => doc.id.startsWith("municipality-rp-")).length,8);
+  assert.equal(catalog.filter(doc => doc.id.startsWith("municipality-rp-")).length,9);
+  assert.ok(catalog.some(doc => doc.id === "municipality-rp-present-identity"));
   const municipalitySearch = await send("/api/workspace/search?q=" + encodeURIComponent("Устав Мэрии"), { cookie });
   assert.ok(municipalitySearch.data.some(item => item.href === "/charters?doc=charter-municipality"));
   const governmentLinks = "/api/workspace/government/links";
@@ -1309,6 +1311,14 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await studio.getByRole("button",{name:"Копировать всю последовательность",exact:true}).click();
       await studio.getByText("Скопировано.",{exact:true}).waitFor();
       assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),"/mee кладёт бланк на стол");
+      await studio.getByRole("button",{name:"+ Добавить отыгровку",exact:true}).click();
+      await studio.getByRole("button",{name:"Добавить строку",exact:true}).click();
+      await studio.getByLabel("Тип строки 1").selectOption("todo");
+      await studio.getByLabel("Действие строки 1").fill("Кивнув");
+      await studio.getByLabel("Реплика строки 1").fill("Проходите.");
+      await studio.getByRole("button",{name:"Предварительный просмотр",exact:true}).click();
+      assert.equal(await studio.locator("pre").filter({hasText:"/todo Кивнув : Проходите."}).textContent(),"/todo Кивнув : Проходите.");
+      await studio.getByRole("button",{name:"Закрыть редактор",exact:true}).click();
       const roleplayText = government.getByLabel("Редактируемая отыгровка");
       const maleCommands = await roleplayText.inputValue();
       assert.match(maleCommands,/^\/me вынул из ящика/u);
@@ -1318,7 +1328,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.match(femaleCommands,/^\/me вынула из ящика/u);
       assert.equal(femaleCommands.split("\n").length,3);
       await government.getByRole("button",{name:"Копировать команду 1",exact:true}).click();
-      await government.getByText("Скопировано.",{exact:true}).waitFor();
+      await roleplayText.locator("xpath=ancestor::article[1]").getByText("Скопировано.",{exact:true}).waitFor();
       assert.equal(await buyerPage.evaluate(() => navigator.clipboard.readText()),femaleCommands.split("\n")[0]);
       await government.getByRole("button",{name:"Копировать всю отыгровку"}).click();
       await buyerPage.waitForFunction(expected => navigator.clipboard.readText().then(text => text.replace(/\r\n/g,"\n") === expected),femaleCommands);

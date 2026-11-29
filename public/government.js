@@ -337,9 +337,9 @@ async function roleplay(identity, selected, saved = false, onFavorite = () => {}
   function renderControls() {
     const lines = preview.value.split(/\r?\n/u).filter(line => line.trim());
     commands.replaceChildren(...lines.map((command, index) => {
-      const item = node("li");
-      const kind = /^\/(?:me|mee|do)(?:\s|$)/u.test(command) ? "RP-команда" :
-        command.startsWith("/") ? "Игровая команда" : "Реплика";
+      const type = command.match(/^\/(me|mee|do|todo|try|shout|n)(?:\s|$)/u)?.[1] || (command.startsWith("/") ? "command" : "speech");
+      const item = node("li",null,{"data-rp-type":type});
+      const kind = type === "command" ? "Игровая команда" : type === "speech" ? "Реплика" : "/"+type;
       item.append(node("span", (index + 1) + " · " + kind, { class: "gov-command-label" }),
         node("p", command), action("Копировать команду " + (index + 1), () => copy(command, status)));
       return item;
