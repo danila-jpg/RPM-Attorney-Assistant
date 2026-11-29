@@ -808,6 +808,13 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       .filter(item => item.title.includes("v0.9.1"));
     assert.equal((await releaseNotices(customerAgain.cookie)).length, 1);
     assert.deepEqual(await releaseNotices(other.cookie), []);
+    const consolidated = "/api/workspace/announcements/government-093";
+    assert.equal((await send(consolidated, { ...post, cookie: owner.cookie })).status, 201);
+    assert.equal((await send(consolidated, { ...post, cookie: owner.cookie })).status, 200);
+    const consolidatedNotices = (await send("/api/workspace/notifications", { cookie: customerAgain.cookie })).data
+      .filter(item => item.title.includes("v0.9.3"));
+    assert.equal(consolidatedNotices.length, 1);
+    assert.ok(consolidatedNotices[0].paragraphs.some(text => text.includes("Lecture Studio")));
   });
   const event = await send("/api/workspace/events", { method: "POST", cookie,
     body: { title: "Fixture court meeting", startsAt: new Date(Date.now() + 3600_000).toISOString() } });

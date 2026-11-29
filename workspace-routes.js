@@ -600,7 +600,12 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     "Открыт конструктор лекций с учебными черновиками Gemini, самостоятельной подготовкой, библиотекой версий и телесуфлёром."));
   app.post("/api/workspace/announcements/government-093", publishRelease(governmentAssistantAnnouncementId,
     "RPM Attorney Assistant v0.9.3 · RPM Government Assistant",
-    "Доступны ИИ-помощник госслужащего, проверка дресс-кода по источнику, тренировки и перенос черновиков УДО в CRM."));
+    [
+      "RPM Government Assistant объединяет инструменты Мэрии и государственной службы в одном разделе.",
+      "Работа в Мэрии. В библиотеке доступны Устав и шесть связанных материалов. Соберите RP-удостоверение, проверьте дресс-код по источнику, рассчитайте срок и стоимость УДО, откройте официальные ссылки и сравните зарплаты с надбавкой.",
+      "Лекции и аттестации. RPM AI Lecture Studio помогает готовить учебные черновики, сохраняет версии текста и включает телесуфлёр. Для официальных лекций есть режим самостоятельной подготовки. В RPM Training доступны пять тренировочных профилей.",
+      "Рабочая практика. Government Assistant отвечает со ссылками на положения, а помощник по УДО переносит черновики клиента, дела и услуги в Legal CRM. Фактически полученная комиссия регистрируется вручную."
+    ].join("\n\n")));
   const ankAnnouncement = {
     paragraphs: [
       "Административно-надзорный кодекс обновлён до редакции от 27.11.2026.",
@@ -653,7 +658,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
       if (buyerAnnouncementIds.includes(id) && !expires) continue;
       result.push({ id: "system:" + id, title: id === crmAnnouncementId ? crmAnnouncementTitle : title,
         ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement :
-          id === governmentAnnouncementId ? governmentAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}) });
+          id === governmentAnnouncementId ? governmentAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}),
+        ...(id === governmentAssistantAnnouncementId ? { actions: [{ label: "Открыть Government Assistant", href: "/?tab=government" }] } : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));
     return result.map(item => ({ ...item, read: seen.has(item.id) }));
