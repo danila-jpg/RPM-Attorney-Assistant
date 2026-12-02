@@ -44,10 +44,10 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
     const history = owner ? (await pool.query(`SELECT action,actor,metadata,created_at
       FROM rpm_legislative_history WHERE sha256=$1 ORDER BY id DESC`, [row.sha256])).rows : undefined;
     let legacy;
-    if (owner && row.source_id === "state-organizations") {
+    if (owner && ["state-organizations","judicial"].includes(row.source_id)) {
       const laws = await loadLegacyLaws();
       legacy = [...getDocuments(laws), ...(laws.archivedDocuments || [])].find(doc => doc && doc.status !== "draft" &&
-        (doc.id === row.source_id || doc.documentId === row.source_id || /о государственных организациях/iu.test(doc.name)));
+        (doc.id === row.source_id || doc.documentId === row.source_id || (row.source_id === "state-organizations" && /о государственных организациях/iu.test(doc.name))));
     }
     res.json({ source: describeSource(row), original: decodeOriginal(row.original), provisions: indexSource(row), revisions: rows, history,
       legacy: legacy ? { name: legacy.name, changes: compareRevisions(legacy, makeLaw(row)) } : undefined });

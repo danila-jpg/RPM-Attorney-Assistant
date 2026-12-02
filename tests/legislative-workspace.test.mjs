@@ -135,7 +135,7 @@ test("draft access, optimistic saves, history, sharing and publication status", 
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { account: "2" } });
       page.setDefaultTimeout(10000);
       await page.goto("http://127.0.0.1:" + server.address().port + "/legislative-studio");
-      await page.getByRole("button", { name: "Новый черновик" }).click();
+      await page.getByRole("button", { name: "Новый законопроект" }).click();
       await page.locator("#ls-body").fill("Статья 1. Текст.");
       await page.getByRole("button", { name: "Проверить законопроект", exact: true }).click();
       await page.getByRole("button", { name: "Принять исправление" }).click();

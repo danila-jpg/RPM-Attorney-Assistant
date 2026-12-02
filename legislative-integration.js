@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { currentCatalog, searchCatalog } from "./legislative-catalog.js";
 import { legislativeModelAction } from "./legislative-assistant.js";
 import { registerLegislativeWorkspace } from "./legislative-workspace.js";
@@ -53,5 +54,8 @@ export function integrateLegislativeWorkspace(app, { pool, client, model, requir
     return result;
   } });
   app.get("/legislative-studio", access, sendEditor);
+  app.get("/api/legislative-workspace/judicial-review", async (_req,res) => {
+    res.set("Cache-Control","no-store").sendFile(fileURLToPath(new URL("./legislative-sources/pending/judicial-diff.json", import.meta.url)));
+  });
   return access;
 }

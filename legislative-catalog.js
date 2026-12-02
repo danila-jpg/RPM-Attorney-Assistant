@@ -54,6 +54,14 @@ export async function readBundle() {
 export const decodeOriginal = bytes => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 
 export async function seedLegislativeCatalog(db, legacy = []) {
+  const judicial = await readFile(resolve(directory,"pending/judicial-2026-12-03.txt"));
+  const sha256 = "740b862a936626920f99e9dc118c9b20db4ce5c2b75d3d9323ec2e32475c7dad";
+  if (checksum(judicial) !== sha256) throw new Error("Judicial source checksum mismatch");
+  await db.query(`INSERT INTO rpm_legislative_sources(source_id,sha256,kind,metadata,original,status)
+    VALUES ('judicial',$1,'IC',$2,$3,'pending') ON CONFLICT (sha256) DO NOTHING`,[sha256,{
+    title:"Судебный кодекс",category:"Кодексы",server:"SOUTH",approved:"2026-12-03",effective:null,
+    governor:"Torpeda | Лиам Уэйн",signature:"trpd",chapter_count:14,article_count:95
+  },judicial]);
   for (const row of await readBundle()) {
     const prior = row.kind === "IC" && legacy.some(doc => doc.id === row.source_id ||
       normalized(doc.name || "").includes("о государственных организациях"));

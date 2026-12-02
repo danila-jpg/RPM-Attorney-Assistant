@@ -48,7 +48,10 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
   const bad = (res, error) => res.status(400).json({ error });
   app.use(path, access);
   app.get(path, async (req, res) => {
-    const { rows } = await pool.query(`SELECT id,title,status,shared,version,updated_at FROM rpm_legislative_drafts
+    const { rows } = await pool.query(`SELECT id,title,status,shared,version,updated_at,
+      regexp_count(body, '^[[:blank:]]*Глава[[:blank:]]', 1, 'imn')::int AS chapters,
+      regexp_count(body, '^[[:blank:]]*Статья[[:blank:]]', 1, 'imn')::int AS articles
+      FROM rpm_legislative_drafts
       WHERE user_id=$1 OR shared OR $2 ORDER BY updated_at DESC LIMIT 100`, [req.userId, req.legislativeRole === "owner"]);
     res.json({ role: req.legislativeRole, drafts: rows });
   });

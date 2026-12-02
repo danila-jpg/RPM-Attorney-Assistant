@@ -1,0 +1,3 @@
+﻿
+# Signed source snapshots retain their original bytes for SHA-256 verification.
+legislative-sources/pending/*.txt -text

@@ -1,10 +1,15 @@
 <section id="legislative" class="tab legislative-studio">
 
 <header class="studio-heading"><div><h1>Legislative Studio</h1><p>Подготовка и проверка законопроектов RPM SOUTH</p></div><button id="ls-studio-help" type="button" class="secondary">Как пользоваться?</button></header>
-<dialog id="ls-studio-guide"><h2>Работа над законопроектом</h2><ol><li>Вставьте текст или загрузите TXT, DOCX либо PDF.</li><li>При необходимости выберите закон из базы или загрузите прежний текст и сравните редакции.</li><li>Запустите проверку, откройте замечание и примите, отклоните или отредактируйте исправление.</li><li>Для нового закона укажите идею. Проверьте проект и ссылки, предложенные ИИ.</li><li>Сохраните проект и скачайте TXT или распечатайте PDF.</li></ol><a href="/?tab=help&amp;article=legislative-studio">Центр помощи</a><form method="dialog"><button>Закрыть</button></form></dialog>
+<dialog id="ls-studio-guide"><h2>Работа над законопроектом</h2><ol><li>Вставьте текст или загрузите TXT, DOCX либо PDF.</li><li>При необходимости выберите закон из базы или загрузите прежний текст и сравните редакции.</li><li>Запустите проверку, откройте замечание и примите, отклоните или отредактируйте исправление.</li><li>Для нового закона укажите идею. Проверьте проект и ссылки, предложенные ИИ.</li><li>Сохраните проект и скачайте TXT или распечатайте PDF.</li></ol><a href="/?tab=help&amp;article=legislative-studio">Центр помощи</a><div id="ls-guide-actions" class="studio-switch"></div><form method="dialog"><button>Закрыть</button></form></dialog>
+<details class="studio-library"><summary>Судебный кодекс · редакция от 03.12.2026</summary><button id="ls-judicial-review">Открыть сравнение и аудит</button><div id="ls-judicial-report" aria-live="polite"></div></details>
+<div id="ls-primary" class="studio-switch"></div>
 <div id="ls-studio-tools" class="studio-tools"></div>
 <p id="ls-message" role="status">Загрузка рабочего пространства…</p>
-<div class="studio-switch"><label>Законопроект <select id="ls-drafts"></select></label><button id="ls-new" hidden>Новый черновик</button></div>
+<section class="studio-library"><h2>Мои законопроекты</h2>
+<div class="studio-switch"><label>Поиск <input id="ls-project-search" type="search"></label><label>Статус <select id="ls-project-status"></select></label><label>Сортировка <select id="ls-project-sort"><option value="recent">Последние изменения</option><option value="title">По названию</option></select></label></div>
+<div id="ls-projects" class="studio-projects"></div></section>
+<nav class="studio-switch" aria-label="Этапы работы" id="ls-workflow" hidden></nav>
 <section id="ls-workspace" class="studio-grid" hidden>
   <details open class="studio-side"><summary>Структура</summary><label>Найти <input id="ls-outlineFilter" type="search"></label><ul id="ls-outline"></ul><div id="ls-connections"></div></details>
   <section class="studio-document">
@@ -31,7 +36,7 @@
     <div class="studio-switch"><button data-mode="legislative_analysis">Проверить законопроект</button><button id="ls-studio-impact" data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
     <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="ls-initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
     <details><summary>Создание закона</summary><label>Идея <textarea id="ls-idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>
-    <label>Фильтр замечаний <input id="ls-findings-filter" type="search"></label>
+    <div class="studio-switch"><label>Важность <select id="ls-severity"><option value="">Любая</option><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Низкая</option></select></label><label>Глава <input id="ls-chapter-filter" placeholder="Например, VIII"></label><label>Состояние <select id="ls-finding-state"><option value="open">Открытые</option><option value="handled">Обработанные</option><option value="">Все</option></select></label></div><label>Фильтр замечаний <input id="ls-findings-filter" type="search"></label>
     <button id="ls-batch">Предпросмотр технических правок</button><div id="ls-report"></div>
   </details>
 </section>
