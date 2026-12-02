@@ -58,11 +58,13 @@ const cases = [
     "В демонстрационном кодексе определена регистрация обращений, но отсутствует процедура передачи между подразделениями.", "",
     response => response.initiatives.length > 0]
 ];
+const selected = process.argv[2] ? cases.filter(([label]) => label === process.argv[2]) : cases;
+assert.ok(selected.length, "Unknown Gemini scenario");
 let passed = 0;
-for (const [label, mode, text, before, verify] of cases) {
+for (const [label, mode, text, before, verify] of selected) {
   const response = await run(mode, text, before);
   const success = verify(response);
   console.log((success ? "PASS" : "FAIL") + " " + label);
   if (success) passed++;
 }
-assert.equal(passed, cases.length, "Gemini demonstration acceptance");
+assert.equal(passed, selected.length, "Gemini demonstration acceptance");
