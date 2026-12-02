@@ -4,7 +4,7 @@ import { access, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { applyBillChanges, canTransition, compareBillText, outline } from "../legislative-editor.js";
-import { legislativeModelAction } from "../legislative-assistant.js";
+import { judicialCrossReference, legislativeModelAction } from "../legislative-assistant.js";
 import { registerLegislativeWorkspace } from "../legislative-workspace.js";
 
 test("algorithmic comparison identifies moved numbering and preserves both texts", () => {
@@ -52,6 +52,26 @@ test("model modes verify quotes and reject draft authority claimed from OOC", as
   assert.equal(analysis.findings[0].citations.length, 1);
   assert.equal(analysis.findings[0].category, "Правила проекта (OOC)");
   assert.equal((await legislativeModelAction({ ...input, mode: "legislative_draft" })).draft, undefined);
+});
+
+test("initiatives send every article of the selected code and account for incomplete responses", async () => {
+  const text = await readFile(new URL("../legislative-sources/pending/judicial-2026-12-03.txt",import.meta.url),"utf8");
+  const requests = [];
+  const input = {
+    model:"fixture",mode:"legislative_initiatives",text,before:"",request:"",ids:[],getSources:()=>[],
+    subject:{title:"Судебный кодекс",applicable:false},
+    client:{chat:{completions:{async create(payload) {
+      requests.push(JSON.parse(payload.messages[1].content).text);
+      return {choices:[{message:{content:requests.length === 2 ? "{}" : '{"initiatives":[]}'}}]};
+    }}}}
+  };
+  const result = await legislativeModelAction(input);
+  assert.equal(requests.join(""),text);
+  assert.equal(result.progress.totalArticles,95);
+  assert.ok(result.progress.processedArticles > 0 && result.progress.processedArticles < 95);
+  assert.equal(result.progress.processedSections,requests.length-1);
+  assert.equal(judicialCrossReference(text)?.replacement,"детальнее в главе VIII настоящего закона");
+  assert.equal(judicialCrossReference(text.replace("детальнее в главе IX","детальнее в главе VIII")),null);
 });
 
 const pglite = new URL("../.workspace-test/node_modules/@electric-sql/pglite/dist/index.js", import.meta.url);

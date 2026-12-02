@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { currentCatalog, searchCatalog } from "./legislative-catalog.js";
-import { legislativeModelAction } from "./legislative-assistant.js";
+import { legislativeModelAction, judicialCrossReference } from "./legislative-assistant.js";
 import { registerLegislativeWorkspace } from "./legislative-workspace.js";
-import { resolveNorm } from "./documents.js";
+import { documentDisplayText, resolveNorm } from "./documents.js";
 
 export function integrateLegislativeWorkspace(app, { pool, client, model, requireOwner, loadLaws, getDocuments, getSearchCorpus, rank, sendEditor, limiter }) {
   const normalize = value => String(value || "").trim().toLowerCase().replace(/^rpm\s+/u, "");
@@ -11,9 +11,9 @@ export function integrateLegislativeWorkspace(app, { pool, client, model, requir
   const access = registerLegislativeWorkspace(app, { pool, requireOwner, limiter, async modelAction(input) {
     const [catalog, laws] = await Promise.all([currentCatalog(pool), loadLaws()]);
     const documents = getDocuments(laws).filter(doc => ["law", "charter", "policy"].includes(doc.type));
-    const getSources = (fragment, ids) => {
-      const selected = ids.length ? documents.filter(doc => ids.includes(doc.id)) : documents;
-      const ooc = catalog.filter(row => row.kind === "OOC" && (!ids.length || ids.includes(row.source_id)));
+    const getSources = fragment => {
+      const selected = documents;
+      const ooc = catalog.filter(row => row.kind === "OOC");
       const query = fragment.replace(/^[ \t]*(?:Статья|Глава|Раздел)\s+(?:\d+(?:\.\d+)*|[IVXLCDM]+)\s*[.:-]?\s*/gimu, "");
       const corpus = getSearchCorpus(selected);
       const records = query.trim() ? rank(corpus, query, { limit: 16, matchNumbers: false }) : corpus.slice(0, 16);
@@ -34,14 +34,28 @@ export function integrateLegislativeWorkspace(app, { pool, client, model, requir
     };
     const run = options => legislativeModelAction({ client, model, ...input, ...options, getSources });
     let result;
-    if (input.mode === "legislative_initiatives" && input.ids.length > 1) {
-      result = { findings: [], initiatives: [], impacts: [], sources: [], limits: [], changes: [] };
+    if (input.mode === "legislative_initiatives" && input.ids.length) {
+      result = { findings: [], initiatives: [], impacts: [], sources: [], limits: [], changes: [], documents: [] };
       for (const id of [...new Set(input.ids)]) {
-        const partial = await run({ ids: [id] });
+        const doc = documents.find(item => item.id === id);
+        const row = catalog.find(item => item.source_id === id);
+        const text = doc ? documentDisplayText(doc) : row?.kind === "OOC" ? row.original.toString("utf8") : "";
+        if (!text.trim()) { result.limits.push("Исходный текст выбранного источника недоступен."); continue; }
+        const subject = { title: doc?.name || row.metadata.title, kind: row?.kind || "IC", revision: row?.metadata.effective || row?.metadata.approved || doc?.revision || null,
+          status: row ? row.status : "library", applicable: row ? active(row) : false,
+          href: row?.kind === "OOC" ? `/project-rules?revision=${row.sha256}` : `/charters?doc=${encodeURIComponent(id)}` };
+        const partial = await run({ text, ids: [], subject,
+          onProgress: progress => input.onProgress?.({ ...subject, ...progress }) });
         for (const field of ["initiatives", "sources", "limits"]) result[field].push(...partial[field]);
+        result.documents.push({ ...subject, ...partial.progress });
       }
+      result.sources = [...new Map(result.sources.map(source => [source.reference,source])).values()];
+      result.initiatives = [...new Map(result.initiatives.map(item =>
+        [JSON.stringify([item.article,item.original,item.solution]),item])).values()];
     } else result = await run({});
     if (input.mode === "legislative_analysis") {
+      const local = judicialCrossReference(input.text);
+      if (local && !result.findings.some(item => item.start === local.start && item.replacement === local.replacement)) result.findings.unshift(local);
       for (const match of input.text.matchAll(/(?:^|\n)(?:Ссылка\s*[:—-]\s*)?([^\n,]{3,100},\s*глава\s+[IVXLCDM\d]+,\s*статья\s+\d+(?:\.\d+)*)/gimu)) {
         const original = match[1].trim();
         const knownLaw = documents.some(doc => original.toLowerCase().startsWith(doc.name.toLowerCase() + ","));

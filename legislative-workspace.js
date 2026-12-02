@@ -47,6 +47,17 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
   };
   const bad = (res, error) => res.status(400).json({ error });
   app.use(path, access);
+  app.get(path + "/saved-initiatives", async (req,res) => {
+    const {rows} = await pool.query("SELECT proposal FROM rpm_legislative_saved_initiatives WHERE user_id=$1 ORDER BY id LIMIT 100",[req.userId]);
+    res.set("Cache-Control","no-store").json(rows.map(row => row.proposal));
+  });
+  app.put(path + "/saved-initiatives", editing, limiter("legislative_saved_initiatives",30,60000), async (req,res) => {
+    const item = req.body;
+    if (!item || !limit(item.problem,4000) || !limit(item.solution,4000) || JSON.stringify(item).length > 16000) return res.sendStatus(400);
+    await pool.query(`INSERT INTO rpm_legislative_saved_initiatives(user_id,id,proposal)
+      VALUES($1,md5($2),$3) ON CONFLICT DO NOTHING`,[req.userId,item.problem+"\n"+item.solution,item]);
+    res.sendStatus(204);
+  });
   app.get(path, async (req, res) => {
     const { rows } = await pool.query(`SELECT d.id,d.title,d.status,d.shared,d.version,d.updated_at,
       (d.user_id=$1) AS owned,
@@ -188,6 +199,18 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
         AND h.snapshot->>'body'=$5 AND h.snapshot->>'baseline'=$6`, [draftId,version,req.userId,req.legislativeRole === "owner",text,before]);
       if (!saved) return res.sendStatus(404);
       if (saved.analysis) return res.json(saved.analysis);
+    }
+    if (mode === "legislative_initiatives" && req.get("Accept") === "application/x-ndjson") {
+      res.set({ "Content-Type":"application/x-ndjson", "Cache-Control":"no-store", "X-Accel-Buffering":"no" });
+      const send = value => { if (!res.destroyed) res.write(JSON.stringify(value) + "\n"); };
+      send({type:"start"});
+      try {
+        const report = await modelAction({mode,text,before,request,ids,onProgress:progress => send({type:"progress",progress})});
+        send({type:"result",report});
+      } catch {
+        send({type:"error",message:"Не удалось завершить анализ источников."});
+      } finally { res.end(); }
+      return;
     }
     const report = await modelAction({ mode, text, before, request, ids });
     if (draftId !== undefined && !(report.limits || []).some(item => item.includes("Сервис ИИ не вернул"))) {

@@ -36,4 +36,10 @@ CREATE TABLE IF NOT EXISTS rpm_legislative_comments (
 ALTER TABLE rpm_legislative_drafts ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
 ALTER TABLE rpm_legislative_draft_history ADD COLUMN IF NOT EXISTS analysis jsonb;
 ALTER TABLE rpm_legislative_draft_history ADD COLUMN IF NOT EXISTS analyzed_at timestamptz;
+CREATE TABLE IF NOT EXISTS rpm_legislative_saved_initiatives (
+  user_id bigint NOT NULL REFERENCES rpm_users(id),
+  id text NOT NULL,
+  proposal jsonb NOT NULL,
+  PRIMARY KEY (user_id,id)
+);
 COMMIT;

@@ -13,8 +13,8 @@ try {
   assert.equal(rows.filter(row => row.kind === "OOC").length, 5);
   assert.equal(indexSource(rows.find(row => row.source_id === "state-organizations")).length, 50);
   const { rows: [tables] } = await pool.query(`SELECT count(*)::int AS count FROM information_schema.tables
-    WHERE table_name IN ('rpm_legislative_access','rpm_legislative_drafts','rpm_legislative_draft_history','rpm_legislative_comments')`);
-  assert.equal(tables.count, 4);
+    WHERE table_name IN ('rpm_legislative_access','rpm_legislative_drafts','rpm_legislative_draft_history','rpm_legislative_comments','rpm_legislative_saved_initiatives')`);
+  assert.equal(tables.count, 5);
   const { rows: [judicial] } = await pool.query("SELECT status,metadata FROM rpm_legislative_sources WHERE sha256=$1",
     ["740b862a936626920f99e9dc118c9b20db4ce5c2b75d3d9323ec2e32475c7dad"]);
   assert.equal(judicial.status, "pending");

@@ -140,7 +140,8 @@ function replaceBody(text) {
 
 function sourceNode(source) {
   const block = e("div");
-  block.append(source.href ? e("a", source.reference, { href: source.href, target: "_blank", rel: "noopener" }) : e("span", source.reference));
+  const href = typeof source.href === "string" && /^\/(?:charters|project-rules)\?/u.test(source.href) ? source.href : "";
+  block.append(href ? e("a", source.reference, { href, target: "_blank", rel: "noopener" }) : e("span", source.reference));
   if (!source.applicable) block.append(e("small", " · применимость требует уточнения"));
   if (source.quote) block.append(e("blockquote", source.quote));
   return block;
@@ -469,6 +470,37 @@ function sourceText(source) {
   return source?.fullText || (source?.articles || []).map(article => article.title+"\n"+article.text).join("\n\n");
 }
 
+function progressLabel(doc) {
+  const revision = doc.revision || "дата редакции не указана";
+  const status = doc.status === "library" ? "действующий каталог RPM" :
+    doc.applicable ? "применимость подтверждена" : "применимость требует подтверждения";
+  return doc.title+" · "+revision+" · "+status+" · Статьи "+doc.processedArticles+"/"+doc.totalArticles+
+    " · Фрагменты "+doc.processedSections+"/"+doc.totalSections;
+}
+
+function initiativeCard(item,saved = false) {
+  const card = e("article",null,{class:"studio-initiative"});
+  const details = e("details");
+  details.append(e("summary","Подробнее"),e("p",item.explanation),e("blockquote",item.original),
+    e("h4","Предлагаемая редакция"),e("pre",item.solution),
+    e("p","Преимущества · "+(item.benefits || "Не указаны")),
+    e("p","Риски · "+(item.drawbacks || "Не указаны")),
+    e("h4","Правовые основания"),...(Array.isArray(item.citations) ? item.citations.map(sourceNode) : []));
+  card.append(e("h3",item.problem),e("p",[levels[item.severity],item.article].filter(Boolean).join(" · ")),details,
+    button("Скопировать исправление",async () => { await navigator.clipboard.writeText(item.solution); message("Исправление скопировано."); }),
+    button("Создать законопроект",() => {
+      $("create-title").value = "";
+      $("create-problem").value = item.problem.slice(0,3500);
+      $("create-request").value = item.solution;
+      showScreen("create-screen");
+    }));
+  if (!saved) card.append(button("Сохранить предложение",async () => {
+    await request(api+"/saved-initiatives","PUT",item);
+    message("Предложение сохранено.");
+  }),button("Отклонить предложение",() => card.remove()));
+  return card;
+}
+
 function bindSimpleScreens() {
   action($("home"),async () => { await save(); showScreen("home"); });
   $("check-file").addEventListener("change",async () => {
@@ -511,24 +543,39 @@ function bindSimpleScreens() {
   action($("improve-start"),async () => {
     const id = $("improve-source").value;
     const panel = $("improve-result");
-    panel.replaceChildren(e("p","Ищу предложения…"));
-    try {
-      const result = await request(api+"/ai","POST",{mode:"legislative_initiatives",
-        text:"Найди конкретные пробелы и противоречия в нормативной базе RPM SOUTH.",ids:id?[id]:[]},600000);
-      panel.replaceChildren(...(result.limits || []).map(limit => e("p",limit)));
-      if (!result.initiatives.length) panel.append(e("p","Подтверждённых предложений в этом анализе нет."));
-      for (const item of result.initiatives) {
-        const card = e("article");
-        card.append(e("h3",item.problem),e("p",item.solution),e("p",item.benefits),e("p",item.drawbacks),
-          ...item.citations.map(sourceNode),button("Создать законопроект",() => {
-            $("create-title").value = "";
-            $("create-problem").value = item.problem;
-            $("create-request").value = item.solution;
-            showScreen("create-screen");
-          }));
-        panel.append(card);
+    const status = e("p","Подбираю источники…",{"role":"status"});
+    panel.replaceChildren(status);
+    const response = await fetch(api+"/ai",{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/x-ndjson"},
+      body:JSON.stringify({mode:"legislative_initiatives",text:"Найди конкретные пробелы и противоречия в нормативной базе RPM SOUTH.",ids:id?[id]:[]}),
+      signal:AbortSignal.timeout(600000)});
+    if (!response.ok) throw new Error("Не удалось запустить анализ ("+response.status+").");
+    let pending = "", result;
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      pending += chunk;
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.type === "error") throw new Error(event.message);
+        if (event.type === "progress") status.textContent = progressLabel(event.progress);
+        if (event.type === "result") result = event.report;
       }
-    } catch(error) { panel.replaceChildren(); throw error; }
+    }
+    if (!result) throw new Error("Соединение прервалось до получения результатов.");
+    panel.replaceChildren(...(result.documents || []).map(doc => e("p",progressLabel(doc))),
+      ...(result.limits || []).map(limit => e("p",limit)));
+    if (!id) panel.prepend(e("p","Обзор базы по релевантным выдержкам. Для последовательной проверки выберите отдельный документ."));
+    const used = e("details");
+    used.append(e("summary","Дополнительные источники · "+(result.sources || []).length),
+      ...(result.sources || []).map(sourceNode));
+    panel.append(used);
+    if (!result.initiatives.length) panel.append(e("p","В обработанном тексте подходящих предложений не найдено."));
+    panel.append(...result.initiatives.map(item => initiativeCard(item)));
+  });
+  action($("saved-initiatives"),async () => {
+    const items = await request(api+"/saved-initiatives");
+    $("improve-result").replaceChildren(e("h3","Сохранённые предложения"),...items.map(item => initiativeCard(item,true)));
+    if (!items.length) $("improve-result").append(e("p","Предложений пока нет."));
   });
 }
 
@@ -662,8 +709,8 @@ async function initialize() {
   $("library").replaceChildren(option("", "Выберите закон"), ...sources.filter(source => source.type === "law").map(source => option(source.id, source.name)));
   const normative = sources.filter(source => ["law","charter","policy"].includes(source.type));
   const options = () => normative.map(source => option(source.id, (source.type === "law" ? "IC · " : "Уставы и регламенты · ") + source.name));
+  const projectRules = () => catalog.sources.filter(source => source.kind === "OOC").map(source => option(source.id, "OOC · " + source.title));
   $("check-baseline").replaceChildren(option("auto","Определить автоматически"),option("","Без сравнения"), ...normative.filter(source=>source.type==="law").map(source=>option(source.id,source.name)));
-  $("improve-source").replaceChildren(option("","Вся нормативная база"),...options());
-  $("initiative-sources").replaceChildren(...options(),
-    ...catalog.sources.filter(source => source.kind === "OOC").map(source => option(source.id, "OOC · " + source.title)));
+  $("improve-source").replaceChildren(option("","Обзор нормативной базы"),...options(),...projectRules());
+  $("initiative-sources").replaceChildren(...options(),...projectRules());
 }

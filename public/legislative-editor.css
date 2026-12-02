@@ -77,3 +77,8 @@
   background:var(--accent); color:var(--accent-text); margin-top:.5rem;
 }
 .legislative-studio #ls-check-text { font:inherit; line-height:1.55; }
+.legislative-studio .studio-initiative {
+  margin-block:.85rem; padding:1rem; border:1px solid var(--border);
+  border-radius:var(--rpm-card-radius,12px); background:var(--panel2);
+}
+.legislative-studio .studio-initiative button { margin:.25rem .25rem 0 0; }
