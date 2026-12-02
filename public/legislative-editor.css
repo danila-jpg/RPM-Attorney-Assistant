@@ -32,3 +32,21 @@
   body:has(.legislative-studio.active) * { visibility:hidden; }
   .legislative-studio.active #ls-print-copy { display:block!important; visibility:visible; position:absolute; inset:0; white-space:pre-wrap; color:black; background:white; }
 }
+
+.legislative-studio button {
+  max-width:100%;
+  padding:.55rem .75rem;
+  font:inherit;
+  color:var(--text);
+  background:var(--panel2);
+  border:1px solid var(--border);
+  border-radius:var(--rpm-button-radius,10px);
+  cursor:pointer;
+}
+.legislative-studio button:hover { border-color:var(--accent); }
+.legislative-studio button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.legislative-studio button:disabled { opacity:.6; cursor:default; }
+.legislative-studio #ls-outline button { width:100%; overflow-wrap:break-word; }
+.legislative-studio :is(#ls-save,[data-mode="legislative_analysis"]) { background:var(--accent); color:var(--accent-text); }
+.legislative-studio .studio-tool { padding:.85rem; }
+.legislative-studio .studio-side { scroll-margin-top:5rem; }
