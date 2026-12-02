@@ -135,7 +135,16 @@ test("draft access, optimistic saves, history, sharing and publication status", 
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { account: "2" } });
       page.setDefaultTimeout(10000);
       await page.goto("http://127.0.0.1:" + server.address().port + "/legislative-studio");
-      await page.getByRole("button", { name: "Новый законопроект" }).click();
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await page.getByRole("button", {name:"Новый законопроект",exact:true}).waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Studio width " + width);
+        await page.screenshot({path:".workspace-test/judicial-studio-"+width+".png"});
+      }
+      await page.setViewportSize({width:1366,height:768});
+      await page.getByRole("button", { name: "Новый законопроект", exact:true }).click();
       await page.locator("#ls-body").fill("Статья 1. Текст.");
       await page.getByRole("button", { name: "Проверить законопроект", exact: true }).click();
       await page.getByRole("button", { name: "Принять исправление" }).click();
@@ -146,6 +155,7 @@ test("draft access, optimistic saves, history, sharing and publication status", 
       await page.setViewportSize({ width: 390, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({ path: ".workspace-test/legislative-studio-mobile.png", fullPage: true });
+      assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
   });
 });
