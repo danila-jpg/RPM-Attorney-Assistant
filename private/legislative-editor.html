@@ -59,11 +59,13 @@
   </section>
   <details open tabindex="-1" id="ls-studio-review" class="studio-side"><summary>Замечания и предложения ИИ</summary>
     <p id="ls-analysis-date" aria-live="polite"></p>
-    <div class="studio-switch"><button data-mode="legislative_analysis">Проверить законопроект</button><button id="ls-studio-impact" data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
+    <button data-mode="legislative_analysis">Проверить законопроект</button>
+    <details><summary>Настроить проверку и фильтры</summary>
+    <div class="studio-switch"><button id="ls-studio-impact" data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
     <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="ls-initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
     <details><summary>Создание закона</summary><label>Идея <textarea id="ls-idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>
     <div class="studio-switch"><label>Важность <select id="ls-severity"><option value="">Любая</option><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Низкая</option></select></label><label>Глава <input id="ls-chapter-filter" placeholder="Например, VIII"></label><label>Состояние <select id="ls-finding-state"><option value="open">Открытые</option><option value="handled">Обработанные</option><option value="">Все</option></select></label></div><label>Фильтр замечаний <input id="ls-findings-filter" type="search"></label>
-    <button id="ls-batch">Предпросмотр технических правок</button><div id="ls-report"></div>
+    <button id="ls-batch">Предпросмотр технических правок</button></details><div id="ls-report"></div>
   </details>
 </section>
 <article id="ls-print-copy"></article>

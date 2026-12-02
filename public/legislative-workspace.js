@@ -79,14 +79,18 @@ function renderOutline() {
   const entries = [...text.matchAll(pattern)].filter(match => match[0].toLowerCase().includes(term));
   $("outline").replaceChildren(...entries.map(match => {
     const item = e("li");
-    item.append(button(match[0].trim(), () => {
+    const textLabel = match[0].trim();
+    const label = textLabel.length > 84 ? textLabel.slice(0, 81).trimEnd() + "…" : textLabel;
+    const entryButton = button(label, () => {
       $("body").focus();
       $("body").setSelectionRange(match.index, match.index + match[0].length);
       const end = entries.find(other => other.index > match.index && /^(Статья|Глава)/iu.test(other[1]))?.index ?? text.length;
       const entriesForArticle = (report.findings || []).filter(item => item.start >= match.index && item.start < end);
       $("connections").replaceChildren(e("h3", "Связанные положения"), ...entriesForArticle.flatMap(item =>
         item.citations.map(source => sourceNode(source))));
-    }));
+    });
+    entryButton.title = textLabel;
+    item.append(entryButton);
     return item;
   }));
 }
