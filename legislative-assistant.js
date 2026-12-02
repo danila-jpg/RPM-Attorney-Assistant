@@ -25,7 +25,8 @@ async function complete(client, payload) {
     try {
       return await client.chat.completions.create(payload, { signal: AbortSignal.timeout(45000), maxRetries: 0 });
     } catch (error) {
-      if (attempt === 2 || ![502, 503, 504].includes(error.status)) throw error;
+      const transient = [502, 503, 504].includes(error.status) || ["APIConnectionError", "APIConnectionTimeoutError", "APIUserAbortError", "AbortError", "TimeoutError"].some(name => error.name === name || error.constructor?.name === name);
+      if (attempt === 2 || !transient) throw error;
       await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
   }
