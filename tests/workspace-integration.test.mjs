@@ -1508,6 +1508,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await studioEntry.getAttribute("aria-current"), "page");
       assert.ok(await ownerPage.locator("#mainNavigation").isVisible());
       await legislativeStudio.getByRole("button", { name: "Открыть учебный пример" }).click();
+      await legislativeStudio.getByText("Черновик сохранён.", {exact:true}).waitFor();
       assert.match(await legislativeStudio.locator("#ls-body").inputValue(), /72 часов/u);
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/studio-shell-desktop.png"});
       await ownerPage.setViewportSize({width:390,height:844});
