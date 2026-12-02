@@ -1,9 +1,10 @@
-import { byId as $, element } from "./workspace-common.js";
+import { element } from "./workspace-common.js";
 
+const studio = document.getElementById("legislative");
+const $ = id => studio.querySelector("#" + CSS.escape("ls-" + id));
 const api = "/api/legislative-workspace";
 const statuses = { draft: "Черновик", review: "На рассмотрении", changes: "Требует доработки",
   ready: "Готов к утверждению", approved: "Утверждён", published: "Опубликован", archived: "Архивирован" };
-const roles = { owner: "Владелец", governor: "Губернатор", deputy: "Вице-губернатор", editor: "Законодательный редактор", observer: "Наблюдатель" };
 const topics = { authority: "Полномочия", rights: "Права", duties: "Обязанности", penalty: "Наказания", deadline: "Сроки", exception: "Исключения" };
 const levels = { high: "высокая", medium: "средняя", low: "низкая" };
 let role, draft, report = {}, sources = [], timer, queue = Promise.resolve(), changed = false;
@@ -79,9 +80,9 @@ function renderOutline() {
 async function loadDrafts(id) {
   const list = await request(api);
   role = list.role;
-  $("drafts").replaceChildren(option("", "Выберите черновик"), ...list.drafts.map(item => option(item.id, item.title + " · " + statuses[item.status])));
   $("new").hidden = role === "observer";
-  $("access").hidden = role !== "owner";
+  $("drafts").replaceChildren(option("", "Выберите черновик"), ...list.drafts.map(item => option(item.id, item.title + " · " + statuses[item.status])));
+
   if (id) $("drafts").value = id;
 }
 
@@ -98,7 +99,7 @@ async function openDraft(id) {
   $("state").value = draft.status;
   $("workspace").hidden = false;
   for (const key of ["title", "body", "baseline", "explanation", "effective", "shared", "old-file", "new-file", "save", "undo", "use-law", "copy-law", "batch"]) $(key).disabled = !userCanEdit();
-  for (const control of document.querySelectorAll("[data-mode],#change-state,#add-comment")) control.disabled = role === "observer";
+  for (const control of studio.querySelectorAll("[data-mode],#ls-change-state,#ls-add-comment")) control.disabled = role === "observer";
   $("comparison").replaceChildren();
   renderOutline();
   renderReport();
@@ -150,14 +151,35 @@ function renderReport() {
   }
   const matches = (report.findings || []).filter(item => !rejected.has(item) &&
     [item.category, levels[item.severity], item.article, item.original].join(" ").toLowerCase().includes(term));
-  for (const [label, findings] of [["Правовые и редакторские замечания", matches.filter(item => item.category !== "Правила проекта (OOC)")],
-    ["Конфликты и ограничения OOC", matches.filter(item => item.category === "Правила проекта (OOC)")]]) {
+  const groups = new Map([
+    ["Критические противоречия", []], ["Конфликты с правилами проекта", []],
+    ["Юридические ошибки", []], ["Грамматические ошибки", []],
+    ["Неоднозначные положения", []], ["Предлагаемые улучшения", []]
+  ]);
+  for (const item of matches) {
+    const category = item.category || "";
+    const label = category === "Правила проекта (OOC)" ? "Конфликты с правилами проекта"
+      : /граммат|орфограф|пунктуац/iu.test(category) ? "Грамматические ошибки"
+      : /неоднознач|неясн|двусмыслен/iu.test(category) ? "Неоднозначные положения"
+      : item.severity === "high" ? "Критические противоречия"
+      : item.technical || /улучш|редакцион/iu.test(category) ? "Предлагаемые улучшения" : "Юридические ошибки";
+    groups.get(label).push(item);
+  }
+  for (const [label, findings] of groups) {
     if (findings.length) container.append(e("h3", label));
     for (const item of findings) {
       const card = e("article");
       card.append(e("h4", [item.category, item.article].filter(Boolean).join(" · ")),
         e("p", `Важность ${levels[item.severity]} · Уверенность ${levels[item.confidence]}`), e("blockquote", item.original), e("p", item.explanation),
         ...item.citations.map(sourceNode));
+      if (Number.isInteger(item.start)) card.append(button("К фрагменту", () => {
+        const input = $("body");
+        if (input.value.slice(item.start,item.start+item.original.length) !== item.original) {
+          throw new Error("Текст изменился. Запустите проверку текущей редакции.");
+        }
+        showTool("body");
+        input.setSelectionRange(item.start,item.start+item.original.length);
+      }));
       if (item.replacement !== null && Number.isInteger(item.start) && userCanEdit()) {
         const field = e("textarea", null, { rows: "4", "aria-label": "Предлагаемое исправление" });
         field.value = item.replacement;
@@ -287,80 +309,135 @@ async function importFile(id, target) {
     }));
 }
 
-for (const id of ["title", "body", "baseline", "shared", "effective", "explanation"]) $(id).addEventListener("input", edit);
-$("outlineFilter").addEventListener("input", renderOutline);
-$("findings-filter").addEventListener("input", renderReport);
-$("drafts").addEventListener("change", () => openDraft($("drafts").value).catch(error => message(error.message)));
-for (const [id, target] of [["old-file", "baseline"], ["new-file", "body"]]) $(id).addEventListener("change", () =>
-  importFile(id, target).catch(error => message(error.message)));
-action($("new"), async () => { await save(); const item = await request(api + "/drafts", "POST", {}); await loadDrafts(item.id); await openDraft(item.id); });
-action($("save"), save);
-action($("undo"), () => { if (history.length) { $("body").value = history.pop(); edit(); } });
-action($("compare"), showComparison);
-action($("export"), () => download("rpm-bill.txt", $("body").value));
-action($("print"), () => { $("print-copy").textContent = $("body").value; window.print(); });
-function lawText() {
-  const source = sources.find(item => item.id === $("library").value);
-  if (!source) throw new Error("Выберите закон из базы.");
-  return source.fullText || (source.articles || []).map(item => item.title + "\n" + item.text).join("\n\n");
-}
-action($("use-law"), () => {
-  $("baseline").value = lawText();
-  edit();
-});
-action($("copy-law"), () => {
-  if (!$("body").value || confirm("Заменить текст открытого черновика копией закона?")) replaceBody(lawText());
-});
-action($("change-state"), async () => {
+async function createDraft() {
   await save();
-  const status = $("state").value;
-  const requires = ["approved", "published"].includes(status);
-  if (requires && !confirm("Подтвердить статус законопроекта в рабочем пространстве?")) return;
-  await request(api + "/drafts/" + draft.id, "PATCH", { version: draft.version, status, confirm: requires });
-  await loadDrafts(draft.id); await openDraft(draft.id);
-});
-action($("add-comment"), async () => {
-  await request(api + "/drafts/" + draft.id + "/comments", "POST", { body: $("comment").value });
-  $("comments").prepend(e("p", $("comment").value)); $("comment").value = "";
-});
-action($("batch"), () => {
-  const items = (report.findings || []).filter(item => item.technical && item.replacement !== null && !rejected.has(item));
-  const panel = e("article");
-  panel.append(e("h3", "Предпросмотр технических правок"), ...items.map(item => e("pre", item.original + "\n→ " + item.replacement)));
-  if (items.length) panel.append(button("Применить показанные правки", () => {
-    apply(items); items.forEach(item => rejected.add(item)); renderReport();
-  }));
-  $("report").prepend(panel);
-});
-action($("package"), async () => {
-  const changes = (await showComparison()).filter(item => item.status !== "unchanged" || item.renumbered);
-  const input = current();
-  const summary = Object.entries(Object.groupBy(changes, item => item.status)).map(([key, items]) =>
-    ({ added: "добавлено", removed: "удалено", changed: "изменено", unchanged: "перенумеровано" })[key] + " " + items.length).join(", ");
-  const announcement = `**${input.title}**\nВступление в силу: ${input.effective || "подлежит утверждению"}.\n${summary || "Первичная редакция."}`;
-  download("rpm-publication-package.txt", [input.title, input.body, "Перечень изменений", changes.map(item =>
-    [item.status, item.before?.ref, item.after?.ref].filter(Boolean).join(" · ")).join("\n"), "Краткое описание\n" + summary,
-    "Пояснительная записка\n" + input.explanation, "Текст объявления для Discord\n" + announcement].join("\n\n"));
-});
-for (const control of document.querySelectorAll("[data-mode]")) action(control, () => ai(control.dataset.mode));
-async function grants() {
-  const rows = await request("/api/owner/legislative-access");
-  $("grants").replaceChildren(...rows.map(item => e("p", item.username + " · " + roles[item.role])));
+  const item = await request(api + "/drafts", "POST", {});
+  await loadDrafts(item.id);
+  await openDraft(item.id);
 }
-action($("grant"), async () => {
-  await request("/api/owner/legislative-access", "PUT", { username: $("username").value, role: $("role").value || null });
-  await grants();
-});
-window.addEventListener("beforeunload", event => { if (changed) event.preventDefault(); });
 
-try {
-  $("state").replaceChildren(...Object.entries(statuses).map(([id, label]) => option(id, label)));
-  $("role").replaceChildren(option("", "Снять доступ"), ...Object.entries(roles).filter(([id]) => id !== "owner").map(([id, label]) => option(id, label)));
+function showTool(target) {
+  const control = $(target);
+  for (let parent = control.parentElement; parent && parent !== studio; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
+  if (control instanceof HTMLDetailsElement) control.open = true;
+  control.scrollIntoView({ block: "nearest" });
+  control.focus();
+}
+
+function mountTools() {
+  const tools = [
+    ["+", "Новый законопроект", "Вставьте готовый текст или начните с пустого черновика.", "body"],
+    ["↑", "Загрузить документ", "Импортируйте текст из TXT, DOCX или PDF.", "new-file"],
+    ["✓", "Проверить закон", "Найдите противоречия и ошибки с указанием источников.", "studio-review"],
+    ["⇄", "Сравнить редакции", "Выберите прежний текст и посмотрите, что изменилось.", "library"],
+    ["✦", "ИИ-редактор", "Просмотрите замечания и предложенные формулировки.", "studio-review"],
+    ["§", "Создать новый закон", "Опишите идею для подготовки проекта.", "idea"],
+    ["◇", "Законодательные инициативы", "Найдите пробелы в выбранных источниках.", "initiative-sources"],
+    ["↗", "Анализ последствий", "Оцените влияние проекта на участников RPM.", "studio-impact"],
+    ["▤", "Мои законопроекты", "Откройте сохранённый документ.", "drafts"],
+    ["◷", "История редакций", "Просмотрите предыдущие версии черновика.", "studio-history"]
+  ];
+  for (const [icon,title,description,target] of tools) {
+    if (role === "observer" && !["drafts","studio-history","library"].includes(target)) continue;
+    const card = button("", async () => {
+      if (target === "body" || (!draft && role !== "observer" && !["drafts","studio-history"].includes(target))) await createDraft();
+      if (!draft && target !== "drafts") { showTool("drafts"); return; }
+      showTool(target);
+    });
+    card.className = "studio-tool";
+    card.append(e("span",icon,{"aria-hidden":"true"}),e("strong",title),e("small",description));
+    $("studio-tools").append(card);
+  }
+  if (role !== "observer") $("studio-tools").append(button("Открыть учебный пример", async () => {
+    await createDraft();
+    $("title").value = "Учебный проект · приём обращений";
+    $("baseline").value = "Статья 1. Обращение регистрируется в течение 24 часов.";
+    replaceBody("Статья 1. Обращение регистрируется в течение 72 часов.\nСтатья 2. Срок ответа — 48 часов.");
+    await save();
+    showTool("body");
+  }));
+}
+
+function bind() {
+  action($("studio-help"), () => $("studio-guide").showModal());
+  for (const id of ["title", "body", "baseline", "shared", "effective", "explanation"]) $(id).addEventListener("input", edit);
+  $("outlineFilter").addEventListener("input", renderOutline);
+  $("findings-filter").addEventListener("input", renderReport);
+  $("drafts").addEventListener("change", () => openDraft($("drafts").value).catch(error => message(error.message)));
+  for (const [id, target] of [["old-file", "baseline"], ["new-file", "body"]]) $(id).addEventListener("change", () =>
+    importFile(id, target).catch(error => message(error.message)));
+  action($("new"), createDraft);
+  action($("save"), save);
+  action($("undo"), () => { if (history.length) { $("body").value = history.pop(); edit(); } });
+  action($("compare"), showComparison);
+  action($("export"), () => download("rpm-bill.txt", $("body").value));
+  action($("copy-text"), async () => { await navigator.clipboard.writeText($("body").value); message("Текст скопирован."); });
+  action($("print"), () => { $("print-copy").textContent = $("body").value; window.print(); });
+  function lawText() {
+    const source = sources.find(item => item.id === $("library").value);
+    if (!source) throw new Error("Выберите закон из базы.");
+    return source.fullText || (source.articles || []).map(item => item.title + "\n" + item.text).join("\n\n");
+  }
+  action($("use-law"), () => {
+    $("baseline").value = lawText();
+    edit();
+  });
+  action($("copy-law"), () => {
+    if (!$("body").value || confirm("Заменить текст открытого черновика копией закона?")) replaceBody(lawText());
+  });
+  action($("change-state"), async () => {
+    await save();
+    const status = $("state").value;
+    const requires = ["approved", "published"].includes(status);
+    if (requires && !confirm("Подтвердить статус законопроекта в рабочем пространстве?")) return;
+    await request(api + "/drafts/" + draft.id, "PATCH", { version: draft.version, status, confirm: requires });
+    await loadDrafts(draft.id); await openDraft(draft.id);
+  });
+  action($("add-comment"), async () => {
+    await request(api + "/drafts/" + draft.id + "/comments", "POST", { body: $("comment").value });
+    $("comments").prepend(e("p", $("comment").value)); $("comment").value = "";
+  });
+  action($("batch"), () => {
+    const items = (report.findings || []).filter(item => item.technical && item.replacement !== null && !rejected.has(item));
+    const panel = e("article");
+    panel.append(e("h3", "Предпросмотр технических правок"), ...items.map(item => e("pre", item.original + "\n→ " + item.replacement)));
+    if (items.length) panel.append(button("Применить показанные правки", () => {
+      apply(items); items.forEach(item => rejected.add(item)); renderReport();
+    }));
+    $("report").prepend(panel);
+  });
+  action($("package"), async () => {
+    const changes = (await showComparison()).filter(item => item.status !== "unchanged" || item.renumbered);
+    const input = current();
+    const summary = Object.entries(Object.groupBy(changes, item => item.status)).map(([key, items]) =>
+      ({ added: "добавлено", removed: "удалено", changed: "изменено", unchanged: "перенумеровано" })[key] + " " + items.length).join(", ");
+    const announcement = `**${input.title}**\nВступление в силу: ${input.effective || "подлежит утверждению"}.\n${summary || "Первичная редакция."}`;
+    download("rpm-publication-package.txt", [input.title, input.body, "Перечень изменений", changes.map(item =>
+      [item.status, item.before?.ref, item.after?.ref].filter(Boolean).join(" · ")).join("\n"), "Краткое описание\n" + summary,
+      "Пояснительная записка\n" + input.explanation, "Текст объявления для Discord\n" + announcement].join("\n\n"));
+  });
+  for (const control of studio.querySelectorAll("[data-mode]")) action(control, () => ai(control.dataset.mode));
+  window.addEventListener("beforeunload", event => { if (changed) event.preventDefault(); });
+
+}
+
+let initialization;
+export function openView() {
+  initialization ??= initialize().catch(error => { message(error.message); });
+  return initialization;
+}
+
+async function initialize() {
   await loadDrafts();
+  bind();
+  mountTools();
+  message("");
+  $("state").replaceChildren(...Object.entries(statuses).map(([id, label]) => option(id, label)));
   const [laws, catalog] = await Promise.all([request("/api/laws"), request("/api/legislative")]);
   sources = laws.documents || laws;
   $("library").replaceChildren(option("", "Выберите закон"), ...sources.filter(source => source.type === "law").map(source => option(source.id, source.name)));
   $("initiative-sources").replaceChildren(...sources.map(source => option(source.id, "IC · " + source.name)),
     ...catalog.sources.filter(source => source.kind === "OOC").map(source => option(source.id, "OOC · " + source.title)));
-  if (role === "owner") await grants();
-} catch (error) { message(error.message); }
+}

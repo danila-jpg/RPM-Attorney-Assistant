@@ -1,6 +1,6 @@
 import "./rpm-shell.js";
 
-const paths = { admin: "/admin", charters: "/charters", training: "/training" };
+const paths = { admin: "/admin", charters: "/charters", training: "/training", legislative: "/legislative-studio" };
 const modules = {
   reference: () => import("./government-links.js"),
   admin: () => import("./workspace-admin.js"),
@@ -9,6 +9,7 @@ const modules = {
   dashboard: () => import("./workspace-personal.js"),
   calendar: () => import("./workspace-personal.js"),
   clients: () => import("./workspace-clients.js"),
+  legislative: () => import("./legislative-workspace.js"),
   government: () => import("./government.js"),
   favorites: () => import("./workspace-personal.js")
 };

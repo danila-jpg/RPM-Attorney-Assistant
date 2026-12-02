@@ -1500,6 +1500,21 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
         await ownerResults.screenshot({path:".workspace-test/gov-owner-training-1366.png"});
       }
+      await ownerPage.goto(origin + "/index.html");
+      const studioEntry = ownerPage.locator('#mainNavigation [data-tab="legislative"]');
+      await studioEntry.click();
+      const legislativeStudio = ownerPage.locator("#legislative");
+      await legislativeStudio.getByRole("button", { name: /Новый законопроект/ }).waitFor();
+      assert.equal(await studioEntry.getAttribute("aria-current"), "page");
+      assert.ok(await ownerPage.locator("#mainNavigation").isVisible());
+      await legislativeStudio.getByRole("button", { name: "Открыть учебный пример" }).click();
+      assert.match(await legislativeStudio.locator("#ls-body").inputValue(), /72 часов/u);
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/studio-shell-desktop.png"});
+      await ownerPage.setViewportSize({width:390,height:844});
+      await ownerPage.reload();
+      await legislativeStudio.getByRole("button", { name: /Новый законопроект/ }).waitFor();
+      assert.ok(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/studio-shell-mobile.png"});
       await ownerContext.close();
       const context = await browser.newContext({ viewport: { width: 375, height: 812 }, permissions: ["clipboard-read", "clipboard-write"] });
       const page = await context.newPage();

@@ -64,7 +64,11 @@ test("draft access, optimistic saves, history, sharing and publication status", 
   app.use(express.json());
   app.use((req, _res, next) => { req.userId = Number(req.get("account")); req.isOwner = req.userId === 1; req.adminSessionVerified = true; next(); });
   app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
-  app.get("/legislative-studio", (_req, res) => res.sendFile(fileURLToPath(new URL("../private/legislative-editor.html", import.meta.url))));
+  app.get("/legislative-studio", async (_req, res) => {
+    const view = await readFile(new URL("../private/legislative-editor.html", import.meta.url), "utf8");
+    res.type("html").send('<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/legislative-editor.css">' + view +
+      '<script type="module">import { openView } from "/legislative-workspace.js"; openView();</script>');
+  });
   app.get("/api/laws", (_req, res) => res.json({ documents: [] }));
   app.get("/api/legislative", (_req, res) => res.json({ sources: [] }));
   registerLegislativeWorkspace(app, { pool: db, requireOwner: (req, res, next) => req.isOwner ? next() : res.sendStatus(403),
@@ -132,11 +136,11 @@ test("draft access, optimistic saves, history, sharing and publication status", 
       page.setDefaultTimeout(10000);
       await page.goto("http://127.0.0.1:" + server.address().port + "/legislative-studio");
       await page.getByRole("button", { name: "Новый черновик" }).click();
-      await page.locator("#body").fill("Статья 1. Текст.");
-      await page.getByRole("button", { name: "Проверить", exact: true }).click();
+      await page.locator("#ls-body").fill("Статья 1. Текст.");
+      await page.getByRole("button", { name: "Проверить законопроект", exact: true }).click();
       await page.getByRole("button", { name: "Принять исправление" }).click();
-      assert.equal(await page.locator("#body").inputValue(), "Статья 1. Исправление.");
-      await page.getByRole("button", { name: "Сравнить редакции" }).click();
+      assert.equal(await page.locator("#ls-body").inputValue(), "Статья 1. Исправление.");
+      await page.locator("#ls-compare").click();
       await page.getByText("Добавлено · статья 1", { exact: true }).waitFor();
       await page.screenshot({ path: ".workspace-test/legislative-studio-desktop.png", fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });

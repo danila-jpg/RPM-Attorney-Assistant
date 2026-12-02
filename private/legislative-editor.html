@@ -1,51 +1,39 @@
-<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Legislative Studio · RPM SOUTH</title>
-<link rel="stylesheet" href="/legislative.css"><link rel="stylesheet" href="/legislative-editor.css">
-<script type="module" src="/legislative-workspace.js"></script>
-</head>
-<body>
-<nav><a href="/">Рабочее пространство</a><a href="/project-rules">Правила проекта</a><a href="/legislative-studio/reviews">История прежних проверок</a></nav>
-<main>
-<h1>Legislative Studio · RPM SOUTH</h1>
-<p id="message" role="status"></p>
-<div class="studio-switch"><label>Законопроект <select id="drafts"></select></label><button id="new">Новый черновик</button></div>
-<section id="workspace" class="studio-grid" hidden>
-  <details open class="studio-side"><summary>Структура</summary><label>Найти <input id="outlineFilter" type="search"></label><ul id="outline"></ul><div id="connections"></div></details>
+<section id="legislative" class="tab legislative-studio">
+
+<header class="studio-heading"><div><h1>Legislative Studio</h1><p>Подготовка и проверка законопроектов RPM SOUTH</p></div><button id="ls-studio-help" type="button" class="secondary">Как пользоваться?</button></header>
+<dialog id="ls-studio-guide"><h2>Работа над законопроектом</h2><ol><li>Вставьте текст или загрузите TXT, DOCX либо PDF.</li><li>При необходимости выберите закон из базы или загрузите прежний текст и сравните редакции.</li><li>Запустите проверку, откройте замечание и примите, отклоните или отредактируйте исправление.</li><li>Для нового закона укажите идею. Проверьте проект и ссылки, предложенные ИИ.</li><li>Сохраните проект и скачайте TXT или распечатайте PDF.</li></ol><a href="/?tab=help&amp;article=legislative-studio">Центр помощи</a><form method="dialog"><button>Закрыть</button></form></dialog>
+<div id="ls-studio-tools" class="studio-tools"></div>
+<p id="ls-message" role="status">Загрузка рабочего пространства…</p>
+<div class="studio-switch"><label>Законопроект <select id="ls-drafts"></select></label><button id="ls-new" hidden>Новый черновик</button></div>
+<section id="ls-workspace" class="studio-grid" hidden>
+  <details open class="studio-side"><summary>Структура</summary><label>Найти <input id="ls-outlineFilter" type="search"></label><ul id="ls-outline"></ul><div id="ls-connections"></div></details>
   <section class="studio-document">
-    <label>Название <input id="title" maxlength="200"></label>
+    <label>Название законопроекта <input id="ls-title" maxlength="200"></label>
     <div class="studio-switch">
-      <label>Статус <select id="state"></select></label><button id="change-state">Изменить статус</button>
-      <label><span>Доступ участникам Studio</span><input id="shared" type="checkbox"></label>
+      <label>Статус <select id="ls-state"></select></label><button id="ls-change-state">Изменить статус</button>
+      <label><span>Доступ участникам Studio</span><input id="ls-shared" type="checkbox"></label>
     </div>
-    <details><summary>Предыдущая редакция и импорт</summary>
-      <label>Закон из базы <select id="library"></select></label><button id="use-law">Загрузить как прежнюю редакцию</button><button id="copy-law">Скопировать в проект</button>
-      <label>Прежняя редакция <textarea id="baseline" rows="8"></textarea></label>
-      <label>Файл прежней редакции <input type="file" id="old-file" accept=".txt,.docx,.pdf"></label>
-      <label>Файл проекта <input type="file" id="new-file" accept=".txt,.docx,.pdf"></label>
-      <div id="preview"></div>
+    <details id="ls-studio-import"><summary>Предыдущая редакция и импорт</summary>
+      <label>Закон из базы <select id="ls-library"></select></label><button id="ls-use-law">Загрузить как прежнюю редакцию</button><button id="ls-copy-law">Скопировать в проект</button>
+      <label>Прежняя редакция <textarea id="ls-baseline" rows="8"></textarea></label>
+      <label>Файл прежней редакции <input type="file" id="ls-old-file" accept=".txt,.docx,.pdf"></label>
+      <label>Файл проекта <input type="file" id="ls-new-file" accept=".txt,.docx,.pdf"></label>
+      <div id="ls-preview"></div>
     </details>
-    <label>Текст проекта <textarea id="body" rows="20" maxlength="150000"></textarea></label>
-    <div class="studio-switch"><button id="save">Сохранить</button><button id="undo">Отменить правку</button><button id="compare">Сравнить редакции</button><button id="export">Экспорт TXT</button><button id="print">Печать / PDF</button></div>
-    <div id="comparison"></div>
-    <details><summary>История редакций</summary><div id="history"></div></details>
-    <details><summary>Комментарии</summary><div id="comments"></div><label>Комментарий <textarea id="comment" maxlength="4000"></textarea></label><button id="add-comment">Добавить комментарий</button></details>
-    <details><summary>Пакет к публикации</summary><label>Дата вступления в силу <input id="effective" type="date"></label><label>Пояснительная записка <textarea id="explanation" rows="6"></textarea></label><button id="package">Скачать пакет</button></details>
+    <label>Текст проекта <textarea id="ls-body" rows="20" maxlength="150000"></textarea></label>
+    <div class="studio-switch"><button id="ls-save">Сохранить</button><button id="ls-undo">Отменить правку</button><button id="ls-compare">Сравнить редакции</button><button id="ls-copy-text">Скопировать текст</button><button id="ls-export">Экспорт TXT</button><button id="ls-print">Печать / PDF</button></div>
+    <div id="ls-comparison"></div>
+    <details tabindex="-1" id="ls-studio-history"><summary>История редакций</summary><div id="ls-history"></div></details>
+    <details><summary>Комментарии</summary><div id="ls-comments"></div><label>Комментарий <textarea id="ls-comment" maxlength="4000"></textarea></label><button id="ls-add-comment">Добавить комментарий</button></details>
+    <details><summary>Пакет к публикации</summary><label>Дата вступления в силу <input id="ls-effective" type="date"></label><label>Пояснительная записка <textarea id="ls-explanation" rows="6"></textarea></label><button id="ls-package">Скачать пакет</button></details>
   </section>
-  <details open class="studio-side"><summary>Замечания и предложения ИИ</summary>
-    <div class="studio-switch"><button data-mode="legislative_analysis">Проверить</button><button data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
-    <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
-    <details><summary>Создание закона</summary><label>Идея <textarea id="idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>
-    <label>Фильтр замечаний <input id="findings-filter" type="search"></label>
-    <button id="batch">Предпросмотр технических правок</button><div id="report"></div>
+  <details open tabindex="-1" id="ls-studio-review" class="studio-side"><summary>Замечания и предложения ИИ</summary>
+    <div class="studio-switch"><button data-mode="legislative_analysis">Проверить законопроект</button><button id="ls-studio-impact" data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
+    <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="ls-initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
+    <details><summary>Создание закона</summary><label>Идея <textarea id="ls-idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>
+    <label>Фильтр замечаний <input id="ls-findings-filter" type="search"></label>
+    <button id="ls-batch">Предпросмотр технических правок</button><div id="ls-report"></div>
   </details>
 </section>
-<details hidden id="access"><summary>Доступ к Legislative Studio</summary>
-  <div id="grants"></div><label>Аккаунт <input id="username"></label><label>Роль <select id="role"></select></label><button id="grant">Сохранить разрешение</button>
-</details>
-<article id="print-copy"></article>
-</main>
-</body>
-</html>
+<article id="ls-print-copy"></article>
+</section>

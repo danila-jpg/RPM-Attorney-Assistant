@@ -125,12 +125,15 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
       [randomUUID(), req.legislativeDraft.id, req.userId, body.trim()]);
     res.status(201).json(comment);
   });
+  let activeImports = 0;
   app.post(path + "/import", editing, limiter("legislative_import", 12, 60000), async (req, res) => {
     const { filename, base64 } = req.body || {};
     if (!limit(filename, 250) || !limit(base64, 3_900_000) || !/^[A-Za-z0-9+/]+={0,2}$/u.test(base64)) return bad(res, "Недопустимый файл.");
+    if (activeImports >= 2) return res.status(429).json({ error: "Импорт занят. Повторите попытку через несколько секунд." });
     const bytes = Buffer.from(base64, "base64");
     const extension = filename.split(".").pop().toLowerCase();
     let text;
+    activeImports++;
     try {
       if (extension === "txt") text = decodeOriginal(bytes);
       if (extension === "docx" && boundedDocx(bytes)) {
@@ -147,6 +150,7 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
         } finally { await parser.destroy(); }
       }
     } catch { return bad(res, "Текст файла не извлечён. Проверьте формат и кодировку."); }
+    finally { activeImports--; }
     if (!limit(text, documentLimit) || !text.trim()) return bad(res, "Поддерживаются TXT, DOCX и PDF с текстом до 150 000 символов.");
     res.json({ text, outline: outline(text) });
   });

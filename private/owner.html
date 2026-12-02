@@ -280,6 +280,12 @@
   <p role="status"></p>
   <div data-help-totals></div>
 </details>
+<details class="panel" id="legislativeAccess"><summary>Доступ к Legislative Studio</summary>
+<ul data-grants></ul>
+<form><label>Логин аккаунта <input name="username" required maxlength="32"></label>
+<label>Роль <select name="role"><option value="observer">Наблюдатель</option><option value="editor">Редактор</option><option value="deputy">Вице-губернатор</option><option value="governor">Губернатор</option><option value="">Снять доступ</option></select></label>
+<button>Сохранить разрешение</button></form><p role="status"></p></details>
+<script type="module" src="/owner-legislative-access.js"></script>
 <script type="module" src="/owner-help.js"></script>
 <details class="card" id="ownerLiveMetrics">
   <summary>Live Assistant · статистика за 30 дней</summary>

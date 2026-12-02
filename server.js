@@ -33,25 +33,35 @@ dotenv.config();
 const PgSession = connectPgSimple(session);
 
 const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL
+  connectionString: process.env.DATABASE_URL,
+  connectionTimeoutMillis: 10000
 });
 
 const app = express();
+process.on("uncaughtExceptionMonitor", (error, origin) => {
+  console.error("Необработанная ошибка процесса:", origin, error.code || error.name,
+    "RSS МиБ:", Math.round(process.memoryUsage.rss() / 1048576));
+});
+pool.on("error", error => {
+  console.error("Сбой фонового подключения PostgreSQL:", error.code || error.name);
+});
+
 const PORT = process.env.PORT || 3000;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const LAWS_FILE = path.join(__dirname, "laws.json");
 
 async function sendWorkspace(req, res) {
-  const [shell, library, training, admin] = await Promise.all([
+  const [shell, library, training, admin, studio] = await Promise.all([
     fs.readFile(path.join(__dirname, "public/index.html"), "utf8"),
     fs.readFile(path.join(__dirname, "private/library.html"), "utf8"),
     fs.readFile(path.join(__dirname, "private/training.html"), "utf8"),
-    req.adminSessionVerified ? fs.readFile(path.join(__dirname, "private/admin.html"), "utf8") : ""
+    req.adminSessionVerified ? fs.readFile(path.join(__dirname, "private/admin.html"), "utf8") : "",
+    fs.readFile(path.join(__dirname, "private/legislative-editor.html"), "utf8")
   ]);
   const signIn = req.adminSessionVerified ? "/admin-login" : "/app/";
   sendProtectedPage(res, shell.replace('class="rpm-shell"', 'class="rpm-shell" data-session-entry="' + signIn + '"')
-    .replace("<!-- WORKSPACE_VIEWS -->", () => admin + library + training));
+    .replace("<!-- WORKSPACE_VIEWS -->", () => admin + library + training + studio));
 }
 
 const APP_USER = process.env.APP_USER;
@@ -1525,7 +1535,7 @@ registerWorkspace(app, {
 const legislativeLimiter = (bucket, count, duration) => requestLimit(pool, bucket, count, duration);
 const legislativeAccess = integrateLegislativeWorkspace(app, { pool, client, model: MODEL, requireOwner, loadLaws, getDocuments,
   getSearchCorpus, rank: findRelevantArticles, limiter: legislativeLimiter,
-  sendEditor: (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative-editor.html")) });
+  sendEditor: sendWorkspace });
 app.get("/legislative-studio/reviews", legislativeAccess, (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative.html")));
 registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, loadLegacyLaws: loadBundledLaws, getDocuments,
   makeLaw: lawDocument, legislativeAccess, limiter: legislativeLimiter,
@@ -3600,7 +3610,18 @@ app.get("/api/health", async (req, res) => {
 // =====================================================
 if (process.env.RENDER === "true" || process.env.RPM_MIGRATE_WORKSPACE === "1") {
   try {
-    await migrateWorkspace(pool);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await migrateWorkspace(pool);
+        break;
+      } catch (error) {
+        const transient = /^(08|57P0[123]|53300|ECONN|ETIMEDOUT|EAI_AGAIN)/u.test(error.code || "") ||
+          /timeout|connection terminated unexpectedly/iu.test(error.message || "");
+        if (!transient || attempt >= 3) throw error;
+        console.warn("Повтор подключения при миграции:", attempt, error.code || error.name);
+        await new Promise(resolve => setTimeout(resolve, attempt * 1000));
+      }
+    }
     console.log("Схема рабочего пространства проверена.");
   } catch (error) {
     console.error("Миграция рабочего пространства не выполнена:", error.code || error.name);
@@ -3612,6 +3633,7 @@ export const server = app.listen({ port: Number(PORT), host: process.env.HOST ||
   console.log("RPM Attorney Assistant запущен:");
   console.log(`http://${process.env.HOST || "localhost"}:${server.address().port}`);
   console.log("Модель:", MODEL);
+  console.log("Память при запуске (RSS МиБ):", Math.round(process.memoryUsage.rss() / 1048576));
 
   try {
     await pool.query("SELECT 1");
