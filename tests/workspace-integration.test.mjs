@@ -628,7 +628,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     body: { documents: library.data.documents.filter(doc => doc.id !== "epk") } });
   assert.equal(removedEpk.status, 400);
   const epkSearch = await send("/api/laws/search?" + new URLSearchParams({ q: "ЕПК, глава III, статья 3, пункт 3.4" }), { cookie });
-  assert.equal(epkSearch.data.totalArticles, 516);
+  assert.equal(epkSearch.data.totalArticles, 516 + 50);
+  assert.equal(library.data.articleIndex["state-organizations"].length, 50);
   assert.equal(epkSearch.data.exact.matches[0]?.documentId, "epk");
   assert.ok(epkSearch.data.results.some(article => article.documentId === "epk" && article.anchor));
   const exact = await send("/api/documents/resolve?q=" + encodeURIComponent("ЕПК, глава III, статья 3, пункт 3.4"), { cookie });
@@ -1587,9 +1588,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.evaluate(() => window.rpmNavigate("/?tab=laws"));
       const epk = page.locator("#lawsList > details").filter({ hasText: "ЕДИНЫЙ ПРОЦЕССУАЛЬНЫЙ КОДЕКС ШТАТА RPM" });
       await epk.waitFor();
-      assert.equal(await page.locator("#lawsList > details").count(), 14);
+      assert.equal(await page.locator("#lawsList > details").count(), 15);
       assert.equal(await epk.locator(".article").count(), 51);
-      assert.match(await page.locator("#lawStats").textContent(), /516/);
+      assert.match(await page.locator("#lawStats").textContent(), /566/);
       await page.evaluate(() => window.rpmNavigate("/?tab=analysis"));
       await page.locator("#caseDescription").fill("Проверка документов сотрудником CPD");
       await page.locator("#structuredMode").selectOption("evidence");

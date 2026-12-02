@@ -41,5 +41,8 @@ export async function request(url, method = "GET", body, timeout = 12000) {
 }
 
 export function sourceLink(documentId, anchor) {
+  if (/^ooc-[a-f0-9]{64}$/u.test(documentId || "")) {
+    return `/project-rules?revision=${documentId.slice(4)}${anchor ? "#" + encodeURIComponent(anchor) : ""}`;
+  }
   return `/charters?doc=${encodeURIComponent(documentId)}${anchor ? "#" + encodeURIComponent(anchor) : ""}`;
 }

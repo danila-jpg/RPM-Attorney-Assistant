@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legislative Studio · RPM SOUTH</title>
+<link rel="stylesheet" href="/legislative.css"><link rel="stylesheet" href="/legislative-editor.css">
+<script type="module" src="/legislative-workspace.js"></script>
+</head>
+<body>
+<nav><a href="/">Рабочее пространство</a><a href="/project-rules">Правила проекта</a><a href="/legislative-studio/reviews">История прежних проверок</a></nav>
+<main>
+<h1>Legislative Studio · RPM SOUTH</h1>
+<p id="message" role="status"></p>
+<div class="studio-switch"><label>Законопроект <select id="drafts"></select></label><button id="new">Новый черновик</button></div>
+<section id="workspace" class="studio-grid" hidden>
+  <details open class="studio-side"><summary>Структура</summary><label>Найти <input id="outlineFilter" type="search"></label><ul id="outline"></ul><div id="connections"></div></details>
+  <section class="studio-document">
+    <label>Название <input id="title" maxlength="200"></label>
+    <div class="studio-switch">
+      <label>Статус <select id="state"></select></label><button id="change-state">Изменить статус</button>
+      <label><span>Доступ участникам Studio</span><input id="shared" type="checkbox"></label>
+    </div>
+    <details><summary>Предыдущая редакция и импорт</summary>
+      <label>Закон из базы <select id="library"></select></label><button id="use-law">Загрузить как прежнюю редакцию</button><button id="copy-law">Скопировать в проект</button>
+      <label>Прежняя редакция <textarea id="baseline" rows="8"></textarea></label>
+      <label>Файл прежней редакции <input type="file" id="old-file" accept=".txt,.docx,.pdf"></label>
+      <label>Файл проекта <input type="file" id="new-file" accept=".txt,.docx,.pdf"></label>
+      <div id="preview"></div>
+    </details>
+    <label>Текст проекта <textarea id="body" rows="20" maxlength="150000"></textarea></label>
+    <div class="studio-switch"><button id="save">Сохранить</button><button id="undo">Отменить правку</button><button id="compare">Сравнить редакции</button><button id="export">Экспорт TXT</button><button id="print">Печать / PDF</button></div>
+    <div id="comparison"></div>
+    <details><summary>История редакций</summary><div id="history"></div></details>
+    <details><summary>Комментарии</summary><div id="comments"></div><label>Комментарий <textarea id="comment" maxlength="4000"></textarea></label><button id="add-comment">Добавить комментарий</button></details>
+    <details><summary>Пакет к публикации</summary><label>Дата вступления в силу <input id="effective" type="date"></label><label>Пояснительная записка <textarea id="explanation" rows="6"></textarea></label><button id="package">Скачать пакет</button></details>
+  </section>
+  <details open class="studio-side"><summary>Замечания и предложения ИИ</summary>
+    <div class="studio-switch"><button data-mode="legislative_analysis">Проверить</button><button data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
+    <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
+    <details><summary>Создание закона</summary><label>Идея <textarea id="idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>
+    <label>Фильтр замечаний <input id="findings-filter" type="search"></label>
+    <button id="batch">Предпросмотр технических правок</button><div id="report"></div>
+  </details>
+</section>
+<details hidden id="access"><summary>Доступ к Legislative Studio</summary>
+  <div id="grants"></div><label>Аккаунт <input id="username"></label><label>Роль <select id="role"></select></label><button id="grant">Сохранить разрешение</button>
+</details>
+<article id="print-copy"></article>
+</main>
+</body>
+</html>

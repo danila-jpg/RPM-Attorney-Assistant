@@ -1,0 +1,22 @@
+main { max-width: 100rem; }
+.studio-grid { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(24rem, 3fr) minmax(16rem, 1.65fr); align-items: start; gap: .75rem; }
+.studio-side, .studio-document { min-width: 0; }
+.studio-side { max-height: 87vh; overflow: auto; }
+.studio-switch { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin: .6rem 0; }
+.studio-document textarea { width: 100%; }
+.studio-document > label { margin-bottom: .65rem; }
+#outline { padding-left: 1.25rem; }
+#outline button { text-align: left; }
+.studio-pair { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.studio-pair pre { min-width: 0; }
+mark { color: inherit; background: #66501a; }
+ins { background: #214f38; text-decoration: none; }
+del { background: #622e38; }
+#report article { padding: .65rem; }
+#print-copy { display: none; }
+@media (max-width: 64rem) { .studio-grid { grid-template-columns: minmax(0, 1fr); } .studio-side { max-height: 55vh; } }
+@media print {
+  body { background: white; color: black; }
+  nav, main > :not(#print-copy) { display: none !important; }
+  #print-copy { display: block; white-space: pre-wrap; }
+}

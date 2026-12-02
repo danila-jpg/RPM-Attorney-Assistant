@@ -28,6 +28,8 @@ private/*
 !private/admin.html
 !private/library.html
 !private/training.html
+!private/legislative.html
+!private/legislative-editor.html
 !private/admin-device-recovery.html
 .workspace-test/
 *.backup*

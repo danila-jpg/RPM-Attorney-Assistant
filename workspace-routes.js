@@ -54,7 +54,8 @@ function route(handler) {
   };
 }
 
-export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, loadBundledLaws, getDocuments, sendWorkspace, generateText }) {
+export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, loadBundledLaws, getDocuments, sendWorkspace, generateText,
+  projectRecords = async () => [], trainingDocs = async () => [] }) {
   const requireSession = (req, res, next) => {
     if (req.adminSessionVerified) return next();
     return res.status(401).json({ error: "Войдите через /admin-login для управления сессиями и паролем." });
@@ -392,7 +393,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   app.get("/api/workspace/search", route(async (req, res) => {
     const term = String(req.query.q || "").trim().toLowerCase().slice(0, 120);
     if (term.length < 2) return res.json([]);
-    const [laws, cases, attempts] = await Promise.all([loadLaws(), ownedCases(req.userId, term), completed(req.userId)]);
+    const [laws, cases, attempts, rules] = await Promise.all([loadLaws(), ownedCases(req.userId, term), completed(req.userId), projectRecords(term)]);
     const documents = getDocuments(laws);
     const includes = value => String(value || "").toLowerCase().includes(term);
     const catalog = documents.filter(doc => includes(doc.name) || includes(doc.organization)).map(doc => normResult(doc));
@@ -400,7 +401,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
       entry.id && (includes(citation(doc, entry)) || includes(entry.text))).slice(0, 4).map(entry => normResult(doc, entry)));
     const materials = attempts.rows.flatMap(attempt => attempt.questions.flatMap((question, index) =>
       includes(question.prompt) ? [questionResult(attempt, index)] : [])).slice(0, 8);
-    res.set("Cache-Control", "no-store").json([...catalog.slice(0, 12), ...cases.rows.map(caseResult), ...materials, ...provisions.slice(0, 20)]);
+    const project = rules.map(rule => ({ category: "project-rule", type: "project-rule", target: rule.provisionId,
+      title: rule.reference, href: rule.href, description: "Правила проекта · OOC" }));
+    res.set("Cache-Control", "no-store").json([...catalog.slice(0, 12), ...cases.rows.map(caseResult), ...materials, ...project, ...provisions.slice(0, 20)]);
   }));
 
   async function resolveFavorite(userId, category, target, documents) {
@@ -741,6 +744,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     res.json({ id, mode, questions: publicQuestions(questions, mode) });
   }
 
+  app.get("/api/training/documents", route(async (_req, res) => {
+    res.set("Cache-Control", "no-store").json([...getDocuments(await loadLaws()), ...await trainingDocs()].map(metadata));
+  }));
   app.post("/api/training/attempts", requestLimit(pool, "training:attempt", 15, 60_000), route(async (req, res) => {
     const { mode, size, documentIds, governmentRole } = req.body || {};
     if (!["cards", "quiz", "practice", "exam"].includes(mode) || ![5, 10, 20].includes(size) ||
@@ -751,7 +757,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     }
     const selected = governmentRole === "lawyer" ? ["charter-municipality","advocacy","epk"] :
       governmentRole ? ["charter-municipality"] : documentIds;
-    const docs = getDocuments(await loadLaws()).filter(doc => selected.includes(doc.id));
+    const docs = [...getDocuments(await loadLaws()), ...await trainingDocs()].filter(doc => selected.includes(doc.id));
     const questions = makeQuestions(docs, mode, size, governmentRole);
     if (!questions.length || (["quiz", "exam"].includes(mode) && questions.length !== size)) {
       return res.status(422).json({ error: "Для выбранного размера недостаточно однозначных вопросов. Выберите больше документов или меньший размер." });
@@ -767,7 +773,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     if (!rows.length) return res.status(404).json({ error: "Завершённое занятие не найдено." });
     const attempt = rows[0];
     const referencedIds = new Set(attempt.questions.map(question => question.documentId));
-    const current = new Map(getDocuments(await loadLaws()).filter(doc => referencedIds.has(doc.id)).map(doc =>
+    const current = new Map([...getDocuments(await loadLaws()), ...await trainingDocs()].filter(doc => referencedIds.has(doc.id)).map(doc =>
       [doc.id, new Map(searchableEntries(doc).map(entry => [citation(doc, entry), entry]))]));
     const questions = attempt.questions.filter((question, index) => {
       if (attempt.answers[index]?.correct) return false;

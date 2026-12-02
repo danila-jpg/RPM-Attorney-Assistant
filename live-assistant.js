@@ -23,6 +23,11 @@ export async function analyzeLive({ client, model, detail, entries, records, sig
   const verified = citations => citations.filter(item => item.status === "Подтверждено").map(({ source }) => ({
     reference: source.reference, text: source.text, documentId: source.documentId, anchor: source.anchor
   }));
+  const projectDetails = citations => {
+    const items = citations.filter(item => item.source?.sourceKind === "OOC" && item.status !== "Противоречит источнику")
+      .map(item => item.source.reference);
+    return items.length ? [{ label: "Правила проекта (OOC)", items: [...new Set(items)] }] : [];
+  };
   if (detail === "full") {
     const result = await runLegalAnalysis({ client, model, mode: "analyze", materials: { entries }, records, signal });
     if (!result) return null;
@@ -36,7 +41,8 @@ export async function analyzeLive({ client, model, detail, entries, records, sig
     return { summary: prose(result.summary, 1200), phrase: "Уточните, пожалуйста, основание ваших действий.",
       next: result.recommendations.map(item => prose(item)).find(Boolean) || "Уточните фактические обстоятельства.",
       confidence: grounds.length ? result.confidence : "low", grounds,
-      details: Object.entries(blocks).map(([key, label]) => ({ label, items: result[key].map(item => prose(item, 1200)).filter(Boolean) })) };
+      details: [...projectDetails(result.citations),
+        ...Object.entries(blocks).map(([key, label]) => ({ label, items: result[key].map(item => prose(item, 1200)).filter(Boolean) }))] };
   }
 
   const sources = new Map(records.slice(0, detail === "instant" ? 4 : 8).map((record, index) => {
@@ -59,9 +65,11 @@ export async function analyzeLive({ client, model, detail, entries, records, sig
   const next = prose(result?.next);
   if (!summary || !phrase || !next || !confidenceLevels.includes(result?.confidence)) return null;
   const item = result.citation;
-  const grounds = typeof item?.quote === "string" && item.quote.trim()
-    ? verified([verifyLegalCitation(item, sources)]) : [];
-  return { summary, phrase, next, confidence: grounds.length ? result.confidence : "low", grounds };
+  const citations = typeof item?.quote === "string" && item.quote.trim() ? [verifyLegalCitation(item, sources)] : [];
+  const grounds = verified(citations);
+  const details = projectDetails(citations);
+  return { summary, phrase, next, confidence: grounds.length ? result.confidence : "low", grounds,
+    ...(details.length ? { details } : {}) };
 }
 
 export function registerLiveAssistant(app, { pool, client, model, search, requireOwner }) {

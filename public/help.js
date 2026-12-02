@@ -160,8 +160,10 @@ function renderArticle(article) {
   page.append(steps);
   const caption = screenshots[article.id];
   const figure = element("figure");
-  figure.append(element("img", null, { src: "/help-images/" + article.id + ".png", alt: caption, loading: "lazy" }), element("figcaption", caption));
-  page.append(figure);
+  if (caption) {
+    figure.append(element("img", null, { src: "/help-images/" + article.id + ".png", alt: caption, loading: "lazy" }), element("figcaption", caption));
+    page.append(figure);
+  }
   for (const [title, text] of [["Как понимать результат", article.interpretation], ["Частые ошибки", article.pitfall]]) {
     page.append(element("h3", title), element("p", text));
   }
@@ -179,7 +181,7 @@ function renderArticle(article) {
     example.append(actions, result);
   }
   const links = element("div", null, { class: "help-actions" });
-  links.append(...related[article.id].map(id => link(articleMap.get(id).title, urlFor(id))), link("FAQ", urlFor("faq")));
+  links.append(...(related[article.id] || []).map(id => link(articleMap.get(id).title, urlFor(id))), link("FAQ", urlFor("faq")));
   page.append(example, element("h3", "Связанные инструкции"), links);
   const vote = element("div", null, { class: "help-actions" });
   const status = element("p", "", { role: "status" });

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "project-general",
+      "kind": "OOC",
+      "title": "Основные правила проекта RPM ROLEPLAY",
+      "path": "OOC/правила.txt",
+      "sha256": "f3b3c886beb830742919c31a6ce3293a5c6c9b33cf70f139416fae9dfb1ca103",
+      "bytes": 39228,
+      "lines": 361,
+      "status": "source_received",
+      "current_version_verified": false
+    },
+    {
+      "id": "regions",
+      "kind": "OOC",
+      "title": "Правила регионов и бизнесов",
+      "path": "OOC/правила регионов..txt",
+      "sha256": "7d013baeb12cfbb8b9bdc4c86288cd2dee41cd28cae9465c6b13785148b40681",
+      "bytes": 9805,
+      "lines": 88,
+      "status": "source_received",
+      "current_version_verified": false
+    },
+    {
+      "id": "crime",
+      "kind": "OOC",
+      "title": "Правила криминала",
+      "path": "OOC/Правила криминала..txt",
+      "sha256": "f4ac9e6b1e5ef0dd6994534a7dbcc12c3ba008c789eab1c10188bb7f5e2565bc",
+      "bytes": 15639,
+      "lines": 139,
+      "status": "source_received",
+      "current_version_verified": false
+    },
+    {
+      "id": "ghetto",
+      "kind": "OOC",
+      "title": "Правила гетто",
+      "path": "OOC/Правила гетто .txt",
+      "sha256": "03dacfc87e3728c20847d3876e5aca491ca254e4148485067c6c8f9e8d214715",
+      "bytes": 6066,
+      "lines": 76,
+      "status": "source_received",
+      "current_version_verified": false
+    },
+    {
+      "id": "farming",
+      "kind": "OOC",
+      "title": "Правила фермерства",
+      "path": "OOC/Правила фермерства.txt",
+      "sha256": "9323c0cc80aff1a386d7218b03a4af75584af07263128517ac824f000fea8b5e",
+      "bytes": 3833,
+      "lines": 32,
+      "status": "source_received",
+      "current_version_verified": false
+    },
+    {
+      "id": "state-organizations",
+      "kind": "IC",
+      "title": "Закон о государственных организациях",
+      "path": "IC/Закон о государственных организациях.txt",
+      "sha256": "563c712a636455baa69aae22769bfc3f3d7a39ff6124ad387184658e9772cca2",
+      "bytes": 53735,
+      "lines": 267,
+      "status": "source_received",
+      "current_version_verified": false,
+      "signed_date": "2026-11-30",
+      "chapter_article_counts": {
+        "Глава I. Общие положения": 5,
+        "Глава II. Central Police Department и Federal Bureau of Investigation": 16,
+        "Глава III. Больница": 9,
+        "Глава IV. Военно-Морские Силы штата RPM": 7,
+        "Глава V. Средства массовой информации": 6,
+        "Глава VI. Общие положения о государственных структурах": 7
+      },
+      "article_count": 50
+    }
+  ]
+}

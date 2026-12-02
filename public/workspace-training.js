@@ -16,7 +16,8 @@ let attempt, index, mode;
 function refreshDocuments() {
   const laws = fields.category.value === "law";
   byId("organization").hidden = laws;
-  const filtered = documents.filter(doc => laws === (doc.type === "law"));
+  const filtered = documents.filter(doc => fields.category.value === "project-rule" ? doc.type === "project-rule" :
+    doc.type !== "project-rule" && laws === (doc.type === "law"));
   const previous = fields.organization.value;
   const orgs = [...new Set(filtered.map(doc => doc.organization).filter(Boolean))];
   fields.organization.replaceChildren(element("option", "Все организации", { value: "" }), ...orgs.map(org => element("option", org, { value: org })));
@@ -207,7 +208,7 @@ function selectFromLink() {
   if (!doc || selectedIds.has(id)) return;
   selectedIds.clear();
   selectedIds.add(id);
-  fields.category.value = doc.type === "law" ? "law" : "charters";
+  fields.category.value = ["law", "project-rule"].includes(doc.type) ? doc.type : "charters";
   fields.organization.value = "";
   fields.documentSearch.value = "";
   refreshDocuments();
@@ -267,7 +268,7 @@ export async function openView(url = new URL(location.href)) {
   status.textContent = "Загрузка данных обучения…";
   byId("retryTraining").hidden = true;
   try {
-    documents = await request("/api/documents");
+    documents = await request("/api/training/documents");
     refreshDocuments();
     selectFromLink();
     const current = await request("/api/training/attempts/current");

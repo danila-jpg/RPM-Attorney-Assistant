@@ -1,6 +1,6 @@
 {
   "name": "rpm-attorney-assistant",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "start": "node server.js",
@@ -18,7 +18,9 @@
     "dotenv": "latest",
     "express": "latest",
     "express-session": "^1.19.0",
+    "mammoth": "^1.13.0",
     "openai": "latest",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.23.1"
   }
 }

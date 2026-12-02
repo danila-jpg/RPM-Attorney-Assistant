@@ -293,6 +293,8 @@ function assistant() {
     try {
       const reply = await aiRequest("/api/attorney-assist",{ mode:"government",format:"structured",caseData:{description:question.value} });
       const verified = (reply.citations || []).filter(item => item.status === "Подтверждено" && item.source?.documentId);
+      const project = (reply.citations || []).filter(item => item.source?.sourceKind === "OOC" && item.source?.href &&
+        item.status !== "Противоречит источнику");
       result.replaceChildren(node("p",verified.length ? reply.summary : "Подтверждённых оснований недостаточно. Уточните вопрос или откройте материалы Мэрии."));
       if (verified.length) {
         const list = node("ul");
@@ -302,6 +304,15 @@ function assistant() {
           list.append(row);
         }
         result.append(list);
+      }
+      if (project.length) {
+        const list = node("ul");
+        for (const item of project) {
+          const row = node("li");
+          row.append(link(item.reference, item.source.href));
+          list.append(row);
+        }
+        result.append(node("h4", "Правила проекта (OOC)"), list);
       }
     } catch (error) { result.textContent = error.message; }
     finally { submit.disabled = false; }

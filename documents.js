@@ -46,7 +46,7 @@ export function documentEntries(doc) {
     return doc.structure.map((entry, index) => ({
       ...entry,
       title: lines[entry.line]?.trim() || normalizeDocumentText(entry.title),
-      text: lines.slice(entry.line, doc.structure[index + 1]?.line ?? lines.length).join("\n").trim()
+      text: lines.slice(entry.line, entry.endLine ?? doc.structure[index + 1]?.line ?? lines.length).join("\n").trim()
     }));
   }
   if (doc.fullText) {

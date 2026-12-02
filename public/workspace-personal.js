@@ -34,7 +34,7 @@ function resultList(rows, feedback, saved = false, refresh, controls = true) {
     const item = element("li");
     item.append(link, element("small", categories[row.category] || ""));
     if (row.created_at && !controls) item.append(element("time", new Date(row.created_at).toLocaleDateString("ru"), { datetime: row.created_at }));
-    if (controls) item.append(favoriteControl(row.category, row.target, feedback, saved, refresh));
+    if (controls && row.category !== "project-rule") item.append(favoriteControl(row.category, row.target, feedback, saved, refresh));
     list.append(item);
   }
   return rows.length ? list : element("p", "Ничего не найдено.");
