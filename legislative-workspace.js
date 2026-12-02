@@ -39,7 +39,7 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
   const editing = (req, res, next) => canEdit(req.legislativeRole) ? next() : res.sendStatus(403);
   const draft = async (req, res, next) => {
     if (!uuid.test(req.params.id)) return res.sendStatus(404);
-    const { rows } = await pool.query("SELECT * FROM rpm_legislative_drafts WHERE id=$1 AND (user_id=$2 OR shared OR $3)",
+    const { rows } = await pool.query("SELECT * FROM rpm_legislative_drafts WHERE id=$1 AND deleted_at IS NULL AND (user_id=$2 OR shared OR $3)",
       [req.params.id, req.userId, req.legislativeRole === "owner"]);
     if (!rows.length) return res.sendStatus(404);
     req.legislativeDraft = rows[0];
@@ -48,11 +48,13 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
   const bad = (res, error) => res.status(400).json({ error });
   app.use(path, access);
   app.get(path, async (req, res) => {
-    const { rows } = await pool.query(`SELECT id,title,status,shared,version,updated_at,
+    const { rows } = await pool.query(`SELECT d.id,d.title,d.status,d.shared,d.version,d.updated_at,
+      (d.user_id=$1) AS owned,
+      (SELECT max(h.analyzed_at) FROM rpm_legislative_draft_history h WHERE h.draft_id=d.id) AS analyzed_at,
       regexp_count(body, '^[[:blank:]]*Глава[[:blank:]]', 1, 'imn')::int AS chapters,
       regexp_count(body, '^[[:blank:]]*Статья[[:blank:]]', 1, 'imn')::int AS articles
-      FROM rpm_legislative_drafts
-      WHERE user_id=$1 OR shared OR $2 ORDER BY updated_at DESC LIMIT 100`, [req.userId, req.legislativeRole === "owner"]);
+      FROM rpm_legislative_drafts d
+      WHERE deleted_at IS NULL AND (user_id=$1 OR shared OR $2) ORDER BY updated_at DESC LIMIT 100`, [req.userId, req.legislativeRole === "owner"]);
     res.json({ role: req.legislativeRole, drafts: rows });
   });
   app.get("/api/owner/legislative-access", requireOwner, async (_req, res) => {
@@ -71,21 +73,30 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
     res.json({ role });
   });
   app.post(path + "/drafts", editing, async (req, res) => {
+    const { title = "Новый законопроект", body = "", baseline = "" } = req.body || {};
+    if (!limit(title, 200) || !title.trim() || !limit(body, documentLimit) || !limit(baseline, documentLimit)) {
+      return bad(res, "Проверьте название и размер документа.");
+    }
     const id = randomUUID();
     const { rows: [row] } = await pool.query(`WITH changed AS (
-      INSERT INTO rpm_legislative_drafts(id,user_id,title,body) VALUES($1,$2,'Новый законопроект','') RETURNING *
+      INSERT INTO rpm_legislative_drafts(id,user_id,title,body,baseline) VALUES($1,$2,$3,$4,$5) RETURNING *
     ), recorded AS (INSERT INTO rpm_legislative_draft_history(draft_id,version,actor,snapshot)
       SELECT id,version,$2,to_jsonb(changed) FROM changed)
-    SELECT * FROM changed`, [id, req.userId]);
+    SELECT * FROM changed`, [id, req.userId, title.trim(), body, baseline]);
     res.status(201).json(row);
   });
   app.get(path + "/drafts/:id", draft, async (req, res) => {
     const id = req.legislativeDraft.id;
-    const [history, comments] = await Promise.all([
+    const [history, comments, analysis] = await Promise.all([
       pool.query("SELECT version,actor,created_at FROM rpm_legislative_draft_history WHERE draft_id=$1 ORDER BY version DESC LIMIT 100", [id]),
-      pool.query("SELECT id,author,body,created_at FROM rpm_legislative_comments WHERE draft_id=$1 ORDER BY created_at DESC LIMIT 100", [id])
+      pool.query("SELECT id,author,body,created_at FROM rpm_legislative_comments WHERE draft_id=$1 ORDER BY created_at DESC LIMIT 100", [id]),
+      pool.query("SELECT version,analysis,analyzed_at FROM rpm_legislative_draft_history WHERE draft_id=$1 AND analysis IS NOT NULL ORDER BY version DESC LIMIT 1", [id])
     ]);
-    res.json({ ...req.legislativeDraft, history: history.rows, comments: comments.rows });
+    res.json({ ...req.legislativeDraft, history: history.rows, comments: comments.rows, lastAnalysis: analysis.rows[0] });
+  });
+  app.delete(path + "/drafts/:id", editing, draft, async (req,res) => {
+    const {rowCount} = await pool.query("UPDATE rpm_legislative_drafts SET deleted_at=now() WHERE id=$1 AND user_id=$2 AND status IN ('draft','changes') AND deleted_at IS NULL", [req.params.id,req.userId]);
+    res.sendStatus(rowCount ? 204 : 403);
   });
   app.get(path + "/drafts/:id/history/:version", draft, async (req, res) => {
     const version = Number(req.params.version);
@@ -165,10 +176,24 @@ export function registerLegislativeWorkspace(app, { pool, requireOwner, modelAct
   app.post(path + "/ai", editing, limiter("legislative_ai", 6, 60000), async (req, res) => {
     const { mode, text, before = "", request = "", ids = [] } = req.body || {};
     if (!modes.includes(mode) || !limit(text, documentLimit) || !limit(before, documentLimit) || !limit(request, 4000) ||
-      !Array.isArray(ids) || ids.length > 12 || !ids.every(id => limit(id, 100)) || (!text.trim() && !ids.length)) {
+      !Array.isArray(ids) || ids.length > 12 || !ids.every(id => limit(id, 100)) || (!text.trim() && !ids.length && mode !== "legislative_initiatives")) {
       return bad(res, "Укажите режим и материалы для анализа.");
     }
-    res.json(await modelAction({ mode, text, before, request, ids }));
+    const {draftId, version} = req.body;
+    if (draftId !== undefined) {
+      if (!uuid.test(String(draftId)) || !Number.isSafeInteger(version) || mode !== "legislative_analysis") return bad(res, "Укажите редакцию проекта.");
+      const {rows:[saved]} = await pool.query(`SELECT h.analysis FROM rpm_legislative_drafts d
+        JOIN rpm_legislative_draft_history h ON h.draft_id=d.id AND h.version=$2
+        WHERE d.id=$1 AND d.deleted_at IS NULL AND (d.user_id=$3 OR d.shared OR $4)
+        AND h.snapshot->>'body'=$5 AND h.snapshot->>'baseline'=$6`, [draftId,version,req.userId,req.legislativeRole === "owner",text,before]);
+      if (!saved) return res.sendStatus(404);
+      if (saved.analysis) return res.json(saved.analysis);
+    }
+    const report = await modelAction({ mode, text, before, request, ids });
+    if (draftId !== undefined && !(report.limits || []).some(item => item.includes("Сервис ИИ не вернул"))) {
+      await pool.query("UPDATE rpm_legislative_draft_history SET analysis=$3,analyzed_at=now() WHERE draft_id=$1 AND version=$2", [draftId,version,report]);
+    }
+    res.json(report);
   });
   return access;
 }

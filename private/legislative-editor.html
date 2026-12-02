@@ -2,11 +2,34 @@
 
 <header class="studio-heading"><div><h1>Legislative Studio</h1><p>Подготовка и проверка законопроектов RPM SOUTH</p></div><button id="ls-studio-help" type="button" class="secondary">Как пользоваться?</button></header>
 <dialog id="ls-studio-guide"><h2>Работа над законопроектом</h2><ol><li>Вставьте текст или загрузите TXT, DOCX либо PDF.</li><li>При необходимости выберите закон из базы или загрузите прежний текст и сравните редакции.</li><li>Запустите проверку, откройте замечание и примите, отклоните или отредактируйте исправление.</li><li>Для нового закона укажите идею. Проверьте проект и ссылки, предложенные ИИ.</li><li>Сохраните проект и скачайте TXT или распечатайте PDF.</li></ol><a href="/?tab=help&amp;article=legislative-studio">Центр помощи</a><div id="ls-guide-actions" class="studio-switch"></div><form method="dialog"><button>Закрыть</button></form></dialog>
-<details class="studio-library"><summary>Судебный кодекс · редакция от 03.12.2026</summary><button id="ls-judicial-review">Открыть сравнение и аудит</button><div id="ls-judicial-report" aria-live="polite"></div></details>
+<button id="ls-home" hidden>← На главную Studio</button>
+<div id="ls-check-screen" class="studio-document" hidden>
+  <h2>1. Загрузите законопроект</h2>
+  <label>Название документа <input id="ls-check-title" maxlength="200"></label>
+  <label>Текст закона <textarea id="ls-check-text" rows="12" maxlength="150000"></textarea></label>
+  <label>Загрузить TXT, DOCX или PDF <input id="ls-check-file" type="file" accept=".txt,.docx,.pdf"></label>
+  <label>Предыдущая редакция <select id="ls-check-baseline"></select></label>
+  <button id="ls-check-start">Проверить законопроект</button>
+</div>
+<div id="ls-create-screen" class="studio-document" hidden>
+  <h2>Создать новый закон</h2>
+  <label>Какой закон необходимо создать? <input id="ls-create-title" maxlength="170"></label>
+  <label>Какую проблему он должен решить? <textarea id="ls-create-problem" rows="5" maxlength="3500"></textarea></label>
+  <label>Дополнительные пожелания <textarea id="ls-create-request" rows="3" maxlength="4000"></textarea></label>
+  <button id="ls-create-start">Создать законопроект</button>
+  <div id="ls-create-result"></div>
+</div>
+<div id="ls-improve-screen" class="studio-document" hidden>
+  <h2>Улучшить законодательство</h2>
+  <label>Источник <select id="ls-improve-source"></select></label>
+  <button id="ls-improve-start">Найти предложения</button>
+  <div id="ls-improve-result"></div>
+</div>
+<section class="studio-library" id="ls-check-history" hidden><h2>История проверок</h2><div id="ls-analyzed-projects"></div><details><summary>Судебный кодекс · редакция от 03.12.2026</summary><button id="ls-judicial-review">Открыть сравнение и аудит</button><div id="ls-judicial-report" aria-live="polite"></div></details></section>
 <div id="ls-primary" class="studio-switch"></div>
 <div id="ls-studio-tools" class="studio-tools"></div>
 <p id="ls-message" role="status">Загрузка рабочего пространства…</p>
-<section class="studio-library"><h2>Мои законопроекты</h2>
+<section class="studio-library" id="ls-library-screen" hidden><h2>Мои законопроекты</h2>
 <div class="studio-switch"><label>Поиск <input id="ls-project-search" type="search"></label><label>Статус <select id="ls-project-status"></select></label><label>Сортировка <select id="ls-project-sort"><option value="recent">Последние изменения</option><option value="title">По названию</option></select></label></div>
 <div id="ls-projects" class="studio-projects"></div></section>
 <nav class="studio-switch" aria-label="Этапы работы" id="ls-workflow" hidden></nav>
@@ -28,11 +51,14 @@
     <label>Текст проекта <textarea id="ls-body" rows="20" maxlength="150000"></textarea></label>
     <div class="studio-switch"><button id="ls-save">Сохранить</button><button id="ls-undo">Отменить правку</button><button id="ls-compare">Сравнить редакции</button><button id="ls-copy-text">Скопировать текст</button><button id="ls-export">Экспорт TXT</button><button id="ls-print">Печать / PDF</button></div>
     <div id="ls-comparison"></div>
+    <details><summary>История, комментарии и публикация</summary>
     <details tabindex="-1" id="ls-studio-history"><summary>История редакций</summary><div id="ls-history"></div></details>
     <details><summary>Комментарии</summary><div id="ls-comments"></div><label>Комментарий <textarea id="ls-comment" maxlength="4000"></textarea></label><button id="ls-add-comment">Добавить комментарий</button></details>
     <details><summary>Пакет к публикации</summary><label>Дата вступления в силу <input id="ls-effective" type="date"></label><label>Пояснительная записка <textarea id="ls-explanation" rows="6"></textarea></label><button id="ls-package">Скачать пакет</button></details>
+    </details>
   </section>
   <details open tabindex="-1" id="ls-studio-review" class="studio-side"><summary>Замечания и предложения ИИ</summary>
+    <p id="ls-analysis-date" aria-live="polite"></p>
     <div class="studio-switch"><button data-mode="legislative_analysis">Проверить законопроект</button><button id="ls-studio-impact" data-mode="legislative_impact">Последствия</button><button data-mode="legislative_compare">Объяснить различия</button></div>
     <details><summary>Предложения ИИ</summary><label>Документы для анализа <select id="ls-initiative-sources" multiple size="5"></select></label><button data-mode="legislative_initiatives">Найти инициативы</button></details>
     <details><summary>Создание закона</summary><label>Идея <textarea id="ls-idea" rows="5"></textarea></label><button data-mode="legislative_draft">Подготовить черновик</button></details>

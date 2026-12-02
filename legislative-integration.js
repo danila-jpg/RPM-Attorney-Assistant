@@ -10,7 +10,7 @@ export function integrateLegislativeWorkspace(app, { pool, client, model, requir
     Boolean(row.metadata.effective && row.metadata.effective <= new Date().toISOString().slice(0, 10));
   const access = registerLegislativeWorkspace(app, { pool, requireOwner, limiter, async modelAction(input) {
     const [catalog, laws] = await Promise.all([currentCatalog(pool), loadLaws()]);
-    const documents = getDocuments(laws);
+    const documents = getDocuments(laws).filter(doc => ["law", "charter", "policy"].includes(doc.type));
     const getSources = (fragment, ids) => {
       const selected = ids.length ? documents.filter(doc => ids.includes(doc.id)) : documents;
       const ooc = catalog.filter(row => row.kind === "OOC" && (!ids.length || ids.includes(row.source_id)));

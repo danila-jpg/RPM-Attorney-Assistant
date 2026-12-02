@@ -61,6 +61,15 @@ function edit() {
   clearTimeout(timer);
   timer = setTimeout(() => save().catch(error => message(error.message)), 1000);
   renderOutline();
+  renderAnalysisStatus();
+}
+
+function renderAnalysisStatus() {
+  const status = $("analysis-date");
+  if (!draft?.lastAnalysis) { status.textContent = ""; return; }
+  const stale = changed || draft.version !== draft.lastAnalysis.version;
+  status.textContent = "Проверено " + new Date(draft.lastAnalysis.analyzed_at).toLocaleString("ru") +
+    (stale ? " · документ изменён, нужна повторная проверка." : "");
 }
 
 function renderOutline() {
@@ -96,9 +105,9 @@ async function openDraft(id) {
   draft = await request(api + "/drafts/" + id);
   history = [];
   changed = false;
-  report = reports.get(id) || {};
+  report = reports.get(id) || draft.lastAnalysis?.analysis || {};
   renderProjects();
-  $("workflow").hidden = false;
+  showScreen("editor");
   stage("body");
   for (const key of ["title", "body", "baseline", "explanation"]) $(key).value = draft[key];
   $("effective").value = draft.effective?.slice(0, 10) || "";
@@ -151,6 +160,7 @@ function renderReport() {
   const term = $("findings-filter").value.toLowerCase();
   const container = $("report");
   container.replaceChildren(...(report.limits || []).map(text => e("p", text)));
+  renderAnalysisStatus();
   if (report.coverage?.length) {
     const details = e("details");
     details.append(e("summary", "Покрытие проверки"), ...report.coverage.map(item => e("p", item.label + " · " + item.status)));
@@ -249,13 +259,18 @@ function renderReport() {
 async function ai(mode, instruction = "", item = null) {
   await save();
   const id = draft.id;
+  const version = draft.version;
   const input = current();
   const ids = [...$("initiative-sources").selectedOptions].map(item => item.value);
   const text = item ? item.original : mode === "legislative_draft" ? $("idea").value : mode === "legislative_initiatives" ? "" : input.body;
   message("Анализирую материалы…");
   const result = await request(api + "/ai", "POST", { mode, text, before: input.baseline, request: instruction.slice(0, 4000),
-    ids: mode === "legislative_initiatives" ? ids : [] }, 600000);
+    ids: mode === "legislative_initiatives" ? ids : [],
+    ...(!item && mode === "legislative_analysis" ? {draftId:id,version} : {}) }, 600000);
   if (draft?.id !== id) return;
+  if (mode === "legislative_analysis" && !(result.limits || []).some(item => item.includes("Сервис ИИ не вернул"))) {
+    draft.lastAnalysis = {version,analyzed_at:new Date().toISOString()};
+  }
   if (item) {
     const position = report.findings.indexOf(item);
     const alternatives = result.findings.map(finding => ({ ...finding, article: item.article,
@@ -306,9 +321,7 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function importFile(id, target) {
-  const file = $(id).files[0];
-  if (!file) return;
+async function readImport(file) {
   if (file.size > 2900000) throw new Error("Файл превышает 2,9 МБ.");
   const data = await new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -316,7 +329,13 @@ async function importFile(id, target) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
-  const preview = await request(api + "/import", "POST", { filename: file.name, base64: data }, 30000);
+  return request(api + "/import", "POST", { filename: file.name, base64: data }, 30000);
+}
+
+async function importFile(id, target) {
+  const file = $(id).files[0];
+  if (!file) return;
+  const preview = await readImport(file);
   $("preview").replaceChildren(e("h3", file.name), e("pre", preview.text), e("p", `Распознано элементов структуры · ${preview.outline.length}`),
     button("Вставить текст", () => {
       if (target === "body") replaceBody(preview.text);
@@ -325,9 +344,9 @@ async function importFile(id, target) {
     }));
 }
 
-async function createDraft() {
+async function createDraft(data) {
   await save();
-  const item = await request(api + "/drafts", "POST", {});
+  const item = await request(api + "/drafts", "POST", data);
   await loadDrafts();
   await openDraft(item.id);
 }
@@ -341,6 +360,10 @@ function stage(id) {
 }
 
 function renderProjects() {
+  const analyzed = projects.filter(item => item.analyzed_at);
+  $("analyzed-projects").replaceChildren(...analyzed.map(item =>
+    button(item.title + " · " + new Date(item.analyzed_at).toLocaleString("ru"), () => openDraft(item.id))));
+  if (!analyzed.length) $("analyzed-projects").append(e("p", "Сохранённых проверок пока нет."));
   const term = $("project-search").value.trim().toLocaleLowerCase("ru");
   const status = $("project-status").value;
   const items = projects.filter(item => item.title.toLocaleLowerCase("ru").includes(term) &&
@@ -351,7 +374,7 @@ function renderProjects() {
     const analysis = reports.get(item.id);
     card.append(e("h3",item.title),e("p",statuses[item.status]+" · "+new Date(item.updated_at).toLocaleDateString("ru")),
       e("p",`Глав · ${item.chapters}. Статей · ${item.articles}.`),e("p",analysis ? "Открытых замечаний · "+(analysis.findings || []).filter(finding => !rejected.has(finding)).length : "В этой сессии анализа нет"),
-      button("Открыть",async () => { await openDraft(item.id); showTool("body"); }));
+      button("Открыть",async () => { await openDraft(item.id); showScreen("editor"); showTool("body"); }));
     if (role !== "observer") {
       const menu = e("details");
       menu.append(e("summary","Действия"),button("Дублировать",async () => {
@@ -370,6 +393,25 @@ function renderProjects() {
         if (draft?.id === item.id) await openDraft("");
         await loadDrafts();
       }));
+      if (["draft","changes"].includes(item.status)) {
+        menu.append(button("Переименовать",async () => {
+          const title = window.prompt("Название законопроекта",item.title)?.trim();
+          if (!title || title === item.title) return;
+          await save();
+          const project = projects.find(project => project.id === item.id);
+          await request(api+"/drafts/"+item.id,"PATCH",{title,version:project.version});
+          if (draft?.id === item.id) await openDraft(item.id);
+          await loadDrafts();
+          showScreen("library-screen");
+        }));
+        if (item.owned) menu.append(button("Удалить мой черновик",async () => {
+          if (!confirm("Убрать черновик из библиотеки?")) return;
+          await save();
+          await request(api+"/drafts/"+item.id,"DELETE");
+          if (draft?.id === item.id) await openDraft("");
+          await loadDrafts();
+        }));
+      }
       card.append(menu);
     }
     return card;
@@ -388,41 +430,106 @@ function showTool(target) {
   control.focus();
 }
 
+function showScreen(screen) {
+  studio.dataset.screen = screen;
+  $("home").hidden = screen === "home";
+  for (const id of ["primary","studio-tools","check-screen","create-screen","improve-screen","library-screen","check-history","workspace","workflow"]) {
+    const visible = screen === "home" ? ["primary","studio-tools"].includes(id)
+      : screen === "editor" ? ["workspace","workflow"].includes(id) : screen === id;
+    $(id).hidden = !visible;
+  }
+}
+
 function mountTools() {
   const tools = [
-    ["✓", "Проверить закон", "Найдите противоречия и ошибки с указанием источников.", "studio-review"],
-    ["⇄", "Сравнить редакции", "Выберите прежний текст и посмотрите, что изменилось.", "library"],
-    ["✦", "ИИ-редактор", "Просмотрите замечания и предложенные формулировки.", "studio-review"],
-    ["§", "Создать новый закон", "Опишите идею для подготовки проекта.", "idea"],
-    ["◇", "Законодательные инициативы", "Найдите пробелы в выбранных источниках.", "initiative-sources"],
-    ["↗", "Анализ последствий", "Оцените влияние проекта на участников RPM.", "studio-impact"],
+    ["✓","Проверить законопроект","Загрузите текст и получите замечания.","check-screen"],
+    ["§","Создать новый закон","Опишите задачу и получите проект.","create-screen"],
+    ["↗","Улучшить законодательство","Найдите пробелы в выбранных источниках.","improve-screen"]
   ];
-  if (role !== "observer") {
-    $("primary").append(button("Новый законопроект", async () => { await createDraft(); showTool("body"); }),
-      button("Загрузить документ", async () => { if (!draft || !userCanEdit()) await createDraft(); showTool("new-file"); }));
-  }
-  for (const [icon,title,description,target] of tools) {
-    if (role === "observer" && !["drafts","studio-history","library"].includes(target)) continue;
-    const card = button("", async () => {
-      if (target === "body" || (!draft && role !== "observer" && !["drafts","studio-history"].includes(target))) await createDraft();
-      if (!draft && target !== "drafts") { showTool("project-search"); return; }
-      showTool(target);
-    });
+  if (role !== "observer") for (const [icon,title,description,target] of tools) {
+    const card = button("", () => showScreen(target));
     card.className = "studio-tool";
     card.append(e("span",icon,{"aria-hidden":"true"}),e("strong",title),e("small",description));
     $("studio-tools").append(card);
   }
-  if (role !== "observer") $("primary").append(button("Открыть учебный пример", async () => {
-    await createDraft();
-    $("title").value = "Учебный проект · приём обращений";
-    $("baseline").value = "Статья 1. Обращение регистрируется в течение 24 часов.";
-    replaceBody("Статья 1. Обращение регистрируется в течение 72 часов.\nСтатья 2. Срок ответа — 48 часов.");
-    await save();
-    showTool("body");
-  }));
+  $("primary").append(button("Мои законопроекты",async () => { await loadDrafts(); showScreen("library-screen"); }),
+    button("История проверок",async () => { await loadDrafts(); showScreen("check-history"); }));
+}
+
+function basisFor(title, text) {
+  const normalized = value => value.toLocaleLowerCase("ru").replace(/ё/gu,"е").trim();
+  const names = [title,...text.split(/\r?\n/u).slice(0,4)].map(normalized);
+  return sources.find(source => source.type === "law" && names.includes(normalized(source.name)));
+}
+function sourceText(source) {
+  return source?.fullText || (source?.articles || []).map(article => article.title+"\n"+article.text).join("\n\n");
+}
+
+function bindSimpleScreens() {
+  action($("home"),async () => { await save(); showScreen("home"); });
+  $("check-file").addEventListener("change",async () => {
+    try {
+      const file = $("check-file").files[0];
+      if (!file) return;
+      $("check-text").value = (await readImport(file)).text;
+      if (!$("check-title").value) $("check-title").value = file.name.replace(/\.[^.]+$/u,"");
+    } catch (error) { message(error.message); }
+  });
+  action($("check-start"),async () => {
+    const title = $("check-title").value.trim();
+    const body = $("check-text").value.trim();
+    if (!title || !body) throw new Error("Укажите название и вставьте текст закона.");
+    const selected = $("check-baseline").value;
+    const source = selected === "auto" ? basisFor(title,body) : sources.find(item => item.id === selected);
+    await createDraft({title,body,baseline:sourceText(source)});
+    $("check-text").value = "";
+    $("check-file").value = "";
+    showScreen("editor");
+    if (source) await showComparison();
+    await ai("legislative_analysis");
+    showTool("studio-review");
+  });
+  action($("create-start"),async () => {
+    const title = $("create-title").value.trim(), problem = $("create-problem").value.trim();
+    if (!title || !problem) throw new Error("Укажите название закона и проблему.");
+    const panel = $("create-result");
+    panel.replaceChildren(e("p","Подбираю основания и готовлю проект…"));
+    try {
+      const result = await request(api+"/ai","POST",{mode:"legislative_draft",text:title+"\n"+problem,request:$("create-request").value},600000);
+      panel.replaceChildren(...(result.limits || []).map(limit => e("p",limit)));
+      if (!result.draft) { panel.append(e("p","Для подготовки проекта нужно уточнить правовые основания.")); return; }
+      panel.append(e("pre",result.draft.text),button("Сохранить и редактировать",async () => {
+        await createDraft({title,body:result.draft.text});
+        showScreen("editor");
+      }));
+    } catch(error) { panel.replaceChildren(); throw error; }
+  });
+  action($("improve-start"),async () => {
+    const id = $("improve-source").value;
+    const panel = $("improve-result");
+    panel.replaceChildren(e("p","Ищу предложения…"));
+    try {
+      const result = await request(api+"/ai","POST",{mode:"legislative_initiatives",
+        text:"Найди конкретные пробелы и противоречия в нормативной базе RPM SOUTH.",ids:id?[id]:[]},600000);
+      panel.replaceChildren(...(result.limits || []).map(limit => e("p",limit)));
+      if (!result.initiatives.length) panel.append(e("p","Подтверждённых предложений в этом анализе нет."));
+      for (const item of result.initiatives) {
+        const card = e("article");
+        card.append(e("h3",item.problem),e("p",item.solution),e("p",item.benefits),e("p",item.drawbacks),
+          ...item.citations.map(sourceNode),button("Создать законопроект",() => {
+            $("create-title").value = "";
+            $("create-problem").value = item.problem;
+            $("create-request").value = item.solution;
+            showScreen("create-screen");
+          }));
+        panel.append(card);
+      }
+    } catch(error) { panel.replaceChildren(); throw error; }
+  });
 }
 
 function bind() {
+  bindSimpleScreens();
   action($("judicial-review"), async () => {
     const {diff,findings,coverage,model,modelLimits} = await request(api+"/judicial-review");
     const panel = $("judicial-report");
@@ -461,8 +568,9 @@ function bind() {
     ["Инициативы","initiative-sources"],["Экспорт","export"]]) {
     $("guide-actions").append(button(label,async () => {
       $("studio-guide").close();
-      if (!draft && role !== "observer") await createDraft();
-      showTool(draft ? target : "project-search");
+      if (!draft) { showScreen(role === "observer" ? "library-screen" : "check-screen"); return; }
+      showScreen("editor");
+      showTool(target);
     }));
   }
   action($("studio-help"), () => $("studio-guide").showModal());
@@ -542,11 +650,16 @@ async function initialize() {
   await loadDrafts();
   bind();
   mountTools();
+  showScreen("home");
   message("");
   $("state").replaceChildren(...Object.entries(statuses).map(([id, label]) => option(id, label)));
   const [laws, catalog] = await Promise.all([request("/api/laws"), request("/api/legislative")]);
   sources = laws.documents || laws;
   $("library").replaceChildren(option("", "Выберите закон"), ...sources.filter(source => source.type === "law").map(source => option(source.id, source.name)));
-  $("initiative-sources").replaceChildren(...sources.map(source => option(source.id, "IC · " + source.name)),
+  const normative = sources.filter(source => ["law","charter","policy"].includes(source.type));
+  const options = () => normative.map(source => option(source.id, (source.type === "law" ? "IC · " : "Уставы и регламенты · ") + source.name));
+  $("check-baseline").replaceChildren(option("auto","Определить автоматически"),option("","Без сравнения"), ...normative.filter(source=>source.type==="law").map(source=>option(source.id,source.name)));
+  $("improve-source").replaceChildren(option("","Вся нормативная база"),...options());
+  $("initiative-sources").replaceChildren(...options(),
     ...catalog.sources.filter(source => source.kind === "OOC").map(source => option(source.id, "OOC · " + source.title)));
 }

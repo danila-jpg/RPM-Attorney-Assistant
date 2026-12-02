@@ -65,14 +65,14 @@ test("draft access, optimistic saves, history, sharing and publication status", 
   app.use((req, _res, next) => { req.userId = Number(req.get("account")); req.isOwner = req.userId === 1; req.adminSessionVerified = true; next(); });
   app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
   app.get("/legislative-studio", async (_req, res) => {
-    const view = await readFile(new URL("../private/legislative-editor.html", import.meta.url), "utf8");
-    res.type("html").send('<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/legislative-editor.css">' + view +
+    const view = (await readFile(new URL("../private/legislative-editor.html", import.meta.url), "utf8")).replace('class="tab ', 'class="tab active ');
+    res.type("html").send('<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/rpm-base.css"><link rel="stylesheet" href="/legislative-editor.css">' + view +
       '<script type="module">import { openView } from "/legislative-workspace.js"; openView();</script>');
   });
   app.get("/api/laws", (_req, res) => res.json({ documents: [] }));
   app.get("/api/legislative", (_req, res) => res.json({ sources: [] }));
   registerLegislativeWorkspace(app, { pool: db, requireOwner: (req, res, next) => req.isOwner ? next() : res.sendStatus(403),
-    limiter: () => (_req, _res, next) => next(), modelAction: async ({ text }) => ({ findings: [{
+    limiter: () => (_req, _res, next) => next(), modelAction: async ({ text }) => ({ findings: text.includes("главе IX, настоящего закона") ? [{original:"детальнее в главе IX, настоящего закона",start:text.indexOf("детальнее в главе IX, настоящего закона"),severity:"low",confidence:"high",category:"Некорректная ссылка",article:"Глава III, статья 4",replacement:"детальнее в главе VIII настоящего закона",explanation:"Правила закрытых заседаний находятся в главе VIII.",technical:true,citations:[]}] : [{
       original: "Статья 1. Текст.", start: text.indexOf("Статья 1. Текст."), severity: "low", confidence: "high",
       category: "Грамматика", article: "Статья 1", replacement: "Статья 1. Исправление.", explanation: "Техническая правка.",
       technical: true, citations: [] }] }) });
@@ -139,18 +139,30 @@ test("draft access, optimistic saves, history, sharing and publication status", 
       page.on("pageerror", error => errors.push(error.message));
       for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]) {
         await page.setViewportSize({width,height});
-        await page.getByRole("button", {name:"Новый законопроект",exact:true}).waitFor();
+        await page.getByRole("button", {name:/^Проверить законопроект/}).waitFor();
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Studio width " + width);
         await page.screenshot({path:".workspace-test/judicial-studio-"+width+".png"});
       }
       await page.setViewportSize({width:1366,height:768});
-      await page.getByRole("button", { name: "Новый законопроект", exact:true }).click();
-      await page.locator("#ls-body").fill("Статья 1. Текст.");
-      await page.getByRole("button", { name: "Проверить законопроект", exact: true }).click();
+      await page.locator("#ls-studio-tools").getByRole("button", { name: /^Проверить законопроект/ }).click();
+      await page.locator("#ls-check-title").fill("Тестовая редакция");
+      await page.locator("#ls-check-file").setInputFiles(fileURLToPath(new URL("../legislative-sources/pending/judicial-2026-12-03.txt",import.meta.url)));
+      await page.waitForFunction(() => document.getElementById("ls-check-text").value.includes("Глава XIV"));
+      await page.screenshot({path:".workspace-test/studio2-import.png"});
+      await page.locator("#ls-check-start").click();
+      await page.getByText("Правила закрытых заседаний находятся в главе VIII.").waitFor();
+      await page.screenshot({path:".workspace-test/studio2-results.png"});
+      await page.reload();
+      await page.getByRole("button",{name:"История проверок"}).click();
+      await page.getByRole("button",{name:/^Тестовая редакция/}).click();
       await page.getByRole("button", { name: "Принять исправление" }).click();
-      assert.equal(await page.locator("#ls-body").inputValue(), "Статья 1. Исправление.");
+      assert.match(await page.locator("#ls-body").inputValue(), /детальнее в главе VIII/u);
+      const exported = page.waitForEvent("download");
+      await page.getByRole("button",{name:"Экспорт TXT"}).click();
+      assert.equal((await exported).suggestedFilename(),"rpm-bill.txt");
+      await page.screenshot({path:".workspace-test/studio2-edit.png"});
       await page.locator("#ls-compare").click();
-      await page.getByText("Добавлено · статья 1", { exact: true }).waitFor();
+      await page.locator("#ls-comparison details").first().waitFor();
       await page.screenshot({ path: ".workspace-test/legislative-studio-desktop.png", fullPage: true });
       await page.setViewportSize({ width: 390, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

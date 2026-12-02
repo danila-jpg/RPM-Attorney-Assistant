@@ -66,3 +66,14 @@
 .legislative-studio #ls-primary button:first-child,.legislative-studio [aria-current="step"] { background:var(--accent);color:var(--accent-text); }
 @media (max-width:85rem) { .legislative-studio .studio-tools,.legislative-studio .studio-projects { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:48rem) { .legislative-studio .studio-tools,.legislative-studio .studio-projects { grid-template-columns:minmax(0,1fr); } }
+
+.legislative-studio #ls-home { margin-block:.75rem; }
+.legislative-studio :is(#ls-check-screen,#ls-create-screen,#ls-improve-screen) { max-width:58rem; }
+.legislative-studio #ls-body { min-height:40vh; height:55vh; resize:vertical; }
+.legislative-studio #ls-studio-review { overflow:auto; max-height:72vh; }
+.legislative-studio #ls-report { overflow-wrap:anywhere; }
+.legislative-studio[data-screen="editor"] .studio-heading { display:none; }
+.legislative-studio #ls-check-start,.legislative-studio #ls-create-start,.legislative-studio #ls-improve-start {
+  background:var(--accent); color:var(--accent-text); margin-top:.5rem;
+}
+.legislative-studio #ls-check-text { font:inherit; line-height:1.55; }

@@ -33,4 +33,7 @@ CREATE TABLE IF NOT EXISTS rpm_legislative_comments (
   body text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE rpm_legislative_drafts ADD COLUMN IF NOT EXISTS deleted_at timestamptz;
+ALTER TABLE rpm_legislative_draft_history ADD COLUMN IF NOT EXISTS analysis jsonb;
+ALTER TABLE rpm_legislative_draft_history ADD COLUMN IF NOT EXISTS analyzed_at timestamptz;
 COMMIT;
