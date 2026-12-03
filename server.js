@@ -1,4 +1,4 @@
-import { completeGemini } from "./gemini-completion.js";
+import { completeGemini, geminiFailure } from "./gemini-completion.js";
 import { registerGuestSupport } from "./guest-support.js";
 import express from "express";
 import dotenv from "dotenv";
@@ -2974,6 +2974,10 @@ function addAuditToAnalysis(result, allArticles, documents) {
 // =====================================================
 
 app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_000), async (req, res) => {
+  const disconnected = new AbortController();
+  const cancel = () => disconnected.abort();
+  const signal = AbortSignal.any([disconnected.signal, AbortSignal.timeout(35_000)]);
+  res.once("close", cancel);
   try {
     if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
       return res.status(403).json({ error: "Недопустимый запрос." });
@@ -3066,7 +3070,7 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
     if (structured) {
       const distinct = new Map([...relevantArticles.slice(0, 18 - rules.length), ...rules].map(article => [article.reference, article]));
       const result = await runLegalAnalysis({ client, model: MODEL, mode,
-        materials: { caseData, officerAnswer }, records: [...distinct.values()] });
+        materials: { caseData, officerAnswer }, records: [...distinct.values()], signal });
       if (!result) return res.status(502).json({ error: "Не удалось получить ответ требуемого формата. Повторите запрос." });
       return res.json({ ...result, sourceEdition });
     }
@@ -3102,11 +3106,12 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
       ],
 
       temperature: 0.1
-    });
+    }, { signal });
 
-    const rawAnswer =
-        completion.choices?.[0]?.message?.content ||
-        "ИИ не вернул ответ.";
+    const rawAnswer = completion.choices?.[0]?.message?.content;
+    if (!rawAnswer?.trim()) {
+      return res.status(502).json({ error: "Gemini не вернул текст ответа." });
+    }
 
     if (mode === "analyze") {
       const result = parseAIAnalysis(rawAnswer);
@@ -3133,13 +3138,12 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
     });
 
   } catch (error) {
-    console.error("AI request failed:", error.status || error.name);
-
-    res.status(
-        error.status === 429 ? 429 : 503
-    ).json({
-      error: "Gemini временно недоступен. Повторите анализ через несколько секунд."
-    });
+    if (disconnected.signal.aborted) return;
+    const failure = geminiFailure(error);
+    console.error("Attorney assistant request failed", { model: MODEL, ...failure.diagnostic });
+    res.status(failure.status).json({ error: failure.message });
+  } finally {
+    res.off("close", cancel);
   }
 });
 

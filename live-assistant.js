@@ -1,4 +1,4 @@
-import { completeGemini } from "./gemini-completion.js";
+import { completeGemini, geminiFailure } from "./gemini-completion.js";
 import { runLegalAnalysis, verifyLegalCitation } from "./legal-engine.js";
 import { requestLimit } from "./request-limits.js";
 import { registerLiveTranscription } from "./live-transcription.js";
@@ -154,8 +154,9 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
     } catch (error) {
       if (disconnected.signal.aborted) outcome = "ai_cancelled";
       else {
-        console.error("Live analysis:", error.status || error.name);
-        if (input.detail === "instant" && (timeout.aborted || error.status === 503)) {
+        const failure = geminiFailure(timeout.aborted ? timeout.reason : error);
+        console.error("Live analysis failed", { model, ...failure.diagnostic });
+        if (input.detail === "instant" && [503, 504].includes(failure.status)) {
           return res.json({
             fallback: true,
             summary: "В записи есть обстоятельства, которые требуют уточнения.",
@@ -166,9 +167,7 @@ export function registerLiveAssistant(app, { pool, client, model, search, requir
             elapsedMs: Math.round(performance.now() - started)
           });
         }
-        res.status(timeout.aborted ? 504 : error.status === 429 ? 429 : 503).json({
-          error: timeout.aborted ? "Время ожидания истекло." : "AI временно недоступен."
-        });
+        res.status(failure.status).json({ error: failure.message });
       }
     } finally {
       res.off("close", cancel);

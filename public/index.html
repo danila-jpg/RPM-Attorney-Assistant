@@ -1753,7 +1753,7 @@
 
   async function api(url,options={}){
     const response=await fetch(url,{
-      signal:AbortSignal.timeout(12000),
+      signal:AbortSignal.timeout(url === "/api/attorney-assist" ? 45_000 : 12_000),
       ...options,
       headers:{
         "Content-Type":"application/json",

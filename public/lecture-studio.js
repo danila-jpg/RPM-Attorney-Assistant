@@ -255,7 +255,7 @@ export async function lectureStudio() {
         instructions:[...contextFields.map(([name,control]) => name + ": " + control.value),instructions.value].join("\n"),
         body:body.value,sourceIds };
       const response = await fetch(api + "/generate", { method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify(payload),signal:AbortSignal.timeout(32000) });
+        body:JSON.stringify(payload),signal:AbortSignal.timeout(45_000) });
       window.rpmRedirectExpiredSession?.(response);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Генерация недоступна.");
