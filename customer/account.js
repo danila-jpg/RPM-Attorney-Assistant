@@ -104,6 +104,7 @@ async function loadDevices() {
 
     container.replaceChildren();
 
+    document.getElementById("overviewDevices").textContent = String(data.devices?.length || 0);
     if (!data.devices || data.devices.length === 0) {
       container.textContent = "Зарегистрированных устройств нет.";
       return;

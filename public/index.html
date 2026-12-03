@@ -1471,7 +1471,7 @@
         </div>
 
         <label for="supportStatusFilter">Фильтр по статусу</label>
-        <select id="supportStatusFilter">
+        <select id="supportStatusFilter"><option value="archive">Архив обращений</option>
           <option value="">Все обращения</option>
           <option value="open">Открытые</option>
           <option value="waiting_customer">Ожидают покупателя</option>
@@ -1506,6 +1506,7 @@
             <button class="primary" id="supportReplyButton" type="submit" disabled>
               Отправить ответ
             </button>
+            <button type="button" id="supportRestore" hidden>Восстановить из архива</button><a id="supportExport" hidden>Экспорт переписки</a><a id="supportAttachment" hidden>Скачать скриншот</a>
             <select id="supportStatusSelect" aria-label="Статус обращения" disabled>
               <option value="open">Открыто</option>
               <option value="waiting_customer">Ожидает покупателя</option>
@@ -4622,9 +4623,7 @@
 
     try {
       const status = $("supportStatusFilter").value;
-      const query = status
-        ? "?status=" + encodeURIComponent(status)
-        : "";
+      const query = status === "archive" ? "?archive=1" : status ? "?status=" + encodeURIComponent(status) : "";
 
       const data = await api("/api/admin/support/tickets" + query);
       supportTicketsCache = Array.isArray(data.tickets)
@@ -4749,7 +4748,14 @@
 
       $("supportReplyInput").disabled = false;
       $("supportReplyButton").disabled = false;
-      $("supportStatusSelect").disabled = false;
+      const archived = $("supportStatusFilter").value === "archive";
+      $("supportRestore").hidden = !archived;
+      $("supportExport").href = "/api/admin/support/tickets/" + encodeURIComponent(ticket.id) + "/export";
+      $("supportExport").hidden = false;
+      $("supportAttachment").hidden = !ticket.has_attachment;
+      $("supportAttachment").href = "/api/admin/support/tickets/" + encodeURIComponent(ticket.id) + "/attachment";
+      $("supportStatusSelect").disabled = archived;
+      $("supportReplyForm").hidden = archived;
       $("supportStatusSelect").value = ticket.status;
 
       if (!options.silent) {
@@ -4846,6 +4852,15 @@
     loadSupportTickets();
   });
 
+  $("supportRestore").addEventListener("click", async () => {
+    try {
+      await api("/api/admin/support/tickets/"+encodeURIComponent(activeSupportTicketId)+"/restore",{method:"POST"});
+      activeSupportTicketId = null;
+      $("supportRestore").hidden = true;
+      $("supportExport").hidden = true;
+      await loadSupportTickets();
+    } catch (error) { alert(error.message); }
+  });
   $("supportStatusFilter").addEventListener("change", () => {
     loadSupportTickets();
   });
@@ -5164,5 +5179,6 @@
   </div>
   <p class="live-note">RPM не сохраняет аудио. В автоматическом режиме используется Gemini, если браузер может записывать звук. При браузерной диктовке звук может обрабатываться сервисом браузера.</p>
 </dialog>
+<script type="module" src="/app/support-activity.js"></script>
 </body>
 </html>

@@ -424,8 +424,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
                 EXISTS (
                   SELECT 1 FROM rpm_licenses l
                   WHERE l.user_id = u.id
-                    AND l.status = 'active'
-                    AND l.expires_at > NOW()
+                    AND l.status IN ('active', 'expired')
                 ) AS has_license
          FROM rpm_users u
          WHERE u.username = $1`,
@@ -1161,24 +1160,16 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       return true;
     }
 
-    const access = await pool.query(
-      `SELECT 1
-       FROM rpm_licenses
-       WHERE user_id = $1
-         AND status = 'active'
-         AND expires_at > NOW()
-       LIMIT 1`,
-      [req.session.userId]
-    );
-
-    if (!access.rowCount) {
-      res.status(403).json({ error: "Нет активной лицензии." });
-      return false;
-    }
-
     return true;
   };
 
+  app.get("/api/customer/support/activity", async (req,res) => {
+    if (!(await checkSupportAccess(req,res))) return;
+    const {rows:[activity]} = await pool.query(`SELECT count(*) FILTER (WHERE m.read_at IS NULL)::int AS unread, max(m.id)::text AS latest
+      FROM rpm_support_tickets t JOIN rpm_support_messages m ON m.ticket_id=t.id
+      WHERE t.user_id=$1 AND t.customer_deleted_at IS NULL AND m.sender_type='admin'`,[req.session.userId]);
+    res.set("Cache-Control","no-store").json(activity);
+  });
   app.get("/api/customer/support/tickets", async (req, res) => {
     try {
       if (!(await checkSupportAccess(req, res))) return;
@@ -1199,7 +1190,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
                AND m.read_at IS NULL
            ) AS unread_count
          FROM rpm_support_tickets t
-         WHERE t.user_id = $1
+         WHERE t.user_id = $1 AND t.customer_deleted_at IS NULL
          ORDER BY t.last_message_at DESC, t.id DESC`,
         [req.session.userId]
       );
@@ -1284,7 +1275,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       const ticket = await pool.query(
         `SELECT id, subject, status, created_at, updated_at
          FROM rpm_support_tickets
-         WHERE id = $1 AND user_id = $2`,
+         WHERE id = $1 AND user_id = $2 AND customer_deleted_at IS NULL`,
         [ticketId, req.session.userId]
       );
 
@@ -1345,7 +1336,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       const ticket = await db.query(
         `SELECT id, status
          FROM rpm_support_tickets
-         WHERE id = $1 AND user_id = $2
+         WHERE id = $1 AND user_id = $2 AND customer_deleted_at IS NULL
          FOR UPDATE`,
         [ticketId, req.session.userId]
       );
@@ -1399,10 +1390,10 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       if (!(await checkSupportAccess(req, res))) return;
 
       const result = await pool.query(
-        `DELETE FROM rpm_support_tickets
+        `UPDATE rpm_support_tickets SET customer_deleted_at = NOW()
          WHERE id = $1
            AND user_id = $2
-           AND status = 'closed'
+           AND status = 'closed' AND customer_deleted_at IS NULL
          RETURNING id`,
         [ticketId, req.session.userId]
       );

@@ -70,6 +70,9 @@ h2{font-size:1.25rem}
 .account-license .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))}
 main :is(form,section,input)[id]{scroll-margin-top:16px}
 @media(max-width:560px){.profile-form{grid-template-columns:minmax(0,1fr)}}
+[hidden],#overview[hidden]+#accountHelpOffer{display:none!important}
+.account-nav [aria-current="page"]{background:var(--accent);color:var(--on-accent,#fff)}
+.account-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.account-summary dd{margin:4px 0;font-weight:650;overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="/password-visibility.css">
 <script defer src="/password-visibility.js"></script>
@@ -84,16 +87,18 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <a class="assistant-link" id="assistantLink" href="/index.html">Открыть панель помощника</a>
 </div>
 <nav class="account-nav" aria-label="Личный кабинет">
-  <a class="workspace-link" href="#profileForm">Профиль</a>
-  <a class="workspace-link" href="#appearanceSettings">Оформление</a>
-  <a class="workspace-link" href="#passwordForm">Безопасность</a>
+  <a class="workspace-link" href="#overview">Обзор</a>
+  <a class="workspace-link" href="#profileForm">Мой профиль</a>
+  <a class="workspace-link" href="#appearanceSettings">Персонализация</a>
   <a class="workspace-link" href="#accountLicense">Подписка</a>
+  <a class="workspace-link" href="#renewalSection">Продление лицензии</a>
   <a class="workspace-link" href="#casesSection">Мои дела</a>
-  <a class="workspace-link" href="/?tab=clients&amp;practice=overview">Адвокатская практика</a>
+  <a class="workspace-link" href="#devices">Мои устройства</a>
+  <a class="workspace-link" href="#passwordForm">Безопасность</a>
   <a class="workspace-link" href="#supportSection">Поддержка</a>
-  <a class="workspace-link" href="/?tab=help">Помощь</a>
 </nav>
 
+<section class="support-section" id="overview"><h2>Обзор</h2><dl class="account-summary"><div><dt>RP-никнейм</dt><dd id="overviewNickname">—</dd></div><div><dt>Подписка</dt><dd id="overviewLicense">—</dd></div><div><dt>Окончание</dt><dd id="overviewExpires">—</dd></div><div><dt>Устройства</dt><dd id="overviewDevices">—</dd></div></dl><a class="workspace-link" href="/?tab=clients&amp;practice=overview">Адвокатская практика</a> <a class="workspace-link" href="/?tab=help">Помощь</a></section>
 <section class="account-license" id="accountHelpOffer" hidden>
   <h2>Познакомьтесь с помощником</h2>
   <p>За пять шагов узнайте, где разбирать дела, открывать Live Assistant и искать нормы RPM.</p>
@@ -103,14 +108,16 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 </section>
 <script type="module" src="/account-help.js"></script>
 
-<section class="support-section"><h2>Мой профиль и оформление</h2><form id="profileForm" class="profile-form">
+<section class="support-section" id="profilePanel"><h2>Мой профиль</h2><form id="profileForm" class="profile-form">
 <label>Логин<input id="profileLogin" name="username" minlength="3" maxlength="32" required></label>
 <label>Отображаемое имя<input id="profileName" name="display_name" maxlength="64" required></label>
 <label>RP-имя<input id="profileRpName" name="rp_nickname" maxlength="64" required></label>
 <label>Аватарка (PNG/JPG/WebP, до 500 КБ)<input id="profileAvatarFile" type="file" accept="image/png,image/jpeg,image/webp"></label>
 <div class="wide"><button type="submit">Сохранить профиль</button> <button type="button" class="secondary" id="removeAvatar">Убрать аватар</button></div>
 </form><div id="profileMessage" class="message"></div>
-<div id="appearanceSettings" class="appearance"></div>
+</section>
+<section class="support-section" id="appearancePanel"><h2>Персонализация</h2><div id="appearanceSettings" class="appearance"></div></section>
+<section class="support-section" id="securityPanel">
 <h2>Изменить пароль</h2><form id="passwordForm" method="post" action="/api/customer/password" class="profile-form"><label>Текущий пароль<input id="currentPassword" name="current_password" type="password" autocomplete="current-password" required></label><label>Новый пароль (от 12 символов)<input id="newPassword" name="new_password" type="password" autocomplete="new-password" minlength="12" required></label><div class="wide"><button type="submit">Изменить пароль</button></div></form><div id="passwordMessage" class="message"></div></section>
 
 <section id="accountLicense" class="account-license">
@@ -156,8 +163,8 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <div id="customerCaseBackups"><div class="empty">Загрузка резервных копий...</div></div>
 </section>
 
-<h2>Мои устройства</h2>
-<div id="devices"><div class="empty">Загрузка устройств...</div></div>
+<section class="support-section" id="devicesPanel"><h2>Мои устройства</h2>
+<div id="devices"><div class="empty">Загрузка устройств...</div></div></section>
 
 <section id="supportSection" class="support-section">
 <h2>Поддержка</h2>
@@ -195,6 +202,8 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <div id="message" class="message"></div>
 </main>
 
+<script src="/app/account-navigation.js" defer></script>
 <script src="/app/account.js" defer></script>
+<script type="module" src="/app/support-activity.js"></script>
 </body>
 </html>
