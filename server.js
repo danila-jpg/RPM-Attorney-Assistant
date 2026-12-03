@@ -1,3 +1,4 @@
+import { registerGuestSupport } from "./guest-support.js";
 import express from "express";
 import dotenv from "dotenv";
 import OpenAI from "openai";
@@ -429,6 +430,8 @@ for (const name of ["password-visibility.js", "password-visibility.css", "rpm-ba
   app.get(`/${name}`, (req, res) => res.sendFile(path.join(__dirname, "public", name)));
 }
 
+app.get("/support/guest", (_req,res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}).sendFile(path.join(__dirname,"customer","guest-support.html")));
+registerGuestSupport(app,pool);
 app.use(requireAuth);
 
 function requireAdmin(req, res, next) {
@@ -3367,15 +3370,21 @@ app.delete("/api/cases/:id", async (req, res) => {
   }
 });
 
+app.get("/api/admin/support/activity", async (_req,res) => {
+  const {rows:[activity]} = await pool.query(`SELECT count(*) FILTER (WHERE m.read_at IS NULL)::int AS unread, max(m.id)::text AS latest
+    FROM rpm_support_tickets t JOIN rpm_support_messages m ON m.ticket_id=t.id
+    WHERE t.customer_deleted_at IS NULL AND m.sender_type='customer'`);
+  res.set("Cache-Control","no-store").json(activity);
+});
 app.get("/api/admin/support/tickets", async (req, res) => {
   try {
     const status = String(req.query.status || "").trim();
     const params = [];
-    let where = "";
+    let where = req.query.archive === "1" ? "WHERE t.customer_deleted_at IS NOT NULL" : "WHERE t.customer_deleted_at IS NULL";
 
     if (status && ["open", "waiting_customer", "closed"].includes(status)) {
       params.push(status);
-      where = "WHERE t.status = $1";
+      where += " AND t.status = $1";
     }
 
     const result = await pool.query(
@@ -3388,7 +3397,7 @@ app.get("/api/admin/support/tickets", async (req, res) => {
          t.updated_at,
          t.last_message_at,
          u.username,
-         u.rp_nickname,
+         COALESCE(u.rp_nickname,t.guest_nickname) AS rp_nickname,
          (
            SELECT m.message
            FROM rpm_support_messages m
@@ -3404,7 +3413,7 @@ app.get("/api/admin/support/tickets", async (req, res) => {
              AND m.read_at IS NULL
          ) AS unread_count
        FROM rpm_support_tickets t
-       JOIN rpm_users u ON u.id = t.user_id
+       LEFT JOIN rpm_users u ON u.id = t.user_id
        ${where}
        ORDER BY
          CASE WHEN t.status = 'closed' THEN 1 ELSE 0 END,
@@ -3420,6 +3429,25 @@ app.get("/api/admin/support/tickets", async (req, res) => {
   }
 });
 
+app.get("/api/admin/support/tickets/:id/attachment", async (req,res) => {
+  if (!/^[1-9]\d{0,18}$/u.test(req.params.id)) return res.sendStatus(404);
+  const {rows:[file]} = await pool.query("SELECT guest_attachment,guest_attachment_type FROM rpm_support_tickets WHERE id=$1",[req.params.id]);
+  if (!file?.guest_attachment || !["png","jpg"].includes(file.guest_attachment_type)) return res.sendStatus(404);
+  res.set({"Cache-Control":"no-store","Content-Disposition":'attachment; filename="rpm-screenshot.'+file.guest_attachment_type+'"'})
+    .type("application/octet-stream").send(file.guest_attachment);
+});
+app.post("/api/admin/support/tickets/:id/restore", async (req,res) => {
+  if (!/^[1-9]\d{0,18}$/u.test(req.params.id)) return res.sendStatus(404);
+  const {rowCount} = await pool.query("UPDATE rpm_support_tickets SET customer_deleted_at=NULL WHERE id=$1 AND customer_deleted_at IS NOT NULL",[req.params.id]);
+  res.sendStatus(rowCount ? 204 : 404);
+});
+app.get("/api/admin/support/tickets/:id/export", async (req,res) => {
+  if (!/^[1-9]\d{0,18}$/u.test(req.params.id)) return res.sendStatus(404);
+  const {rows} = await pool.query("SELECT sender_label,message,created_at FROM rpm_support_messages WHERE ticket_id=$1 ORDER BY created_at,id",[req.params.id]);
+  if (!rows.length) return res.sendStatus(404);
+  res.set({"Cache-Control":"no-store","Content-Disposition":'attachment; filename="rpm-support-'+req.params.id+'.txt"'})
+    .type("text/plain").send(rows.map(row=>new Date(row.created_at).toISOString()+" ? "+row.sender_label+"\n"+row.message).join("\n\n"));
+});
 app.get("/api/admin/support/tickets/:id/messages", async (req, res) => {
   const ticketId = String(req.params.id);
 
@@ -3437,9 +3465,10 @@ app.get("/api/admin/support/tickets/:id/messages", async (req, res) => {
          t.created_at,
          t.updated_at,
          u.username,
-         u.rp_nickname
+         COALESCE(u.rp_nickname,t.guest_nickname) AS rp_nickname,
+         t.guest_contact,t.category,(t.guest_attachment IS NOT NULL) AS has_attachment
        FROM rpm_support_tickets t
-       JOIN rpm_users u ON u.id = t.user_id
+       LEFT JOIN rpm_users u ON u.id = t.user_id
        WHERE t.id = $1`,
       [ticketId]
     );
@@ -3512,8 +3541,9 @@ app.post("/api/admin/support/tickets/:id/messages", async (req, res) => {
     await db.query(
       `INSERT INTO rpm_support_messages
          (ticket_id, sender_type, sender_label, message)
-       VALUES ($1, 'admin', 'Администрация', $2)`,
-      [ticketId, message]
+       SELECT $1,'admin',COALESCE(NULLIF(display_name,''),NULLIF(rp_nickname,''),username),$2
+       FROM rpm_users WHERE id=$3`,
+      [ticketId, message, req.userId]
     );
 
     await db.query(

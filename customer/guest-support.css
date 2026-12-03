@@ -1,0 +1,12 @@
+﻿body { margin:0; }
+main { width:min(100% - 2rem,42rem); margin:2rem auto; }
+form { display:grid; gap:.85rem; margin-block:1rem; }
+label { display:grid; gap:.3rem; }
+input,select,textarea { width:100%; min-width:0; }
+textarea { resize:vertical; }
+button { justify-self:start; border:1px solid var(--border); background:var(--accent); color:var(--accent-text); border-radius:var(--rpm-button-radius,10px); padding:.65rem .85rem; }
+[hidden] { display:none!important; }
+#guest-messages { display:grid; gap:.6rem; padding:0; list-style:none; }
+#guest-messages li { padding:.85rem; border:1px solid var(--border); border-radius:var(--rpm-card-radius,12px); background:var(--panel); overflow-wrap:anywhere; }
+#guest-messages li[data-admin] { border-inline-start:4px solid var(--accent); }
+#guest-messages p { white-space:pre-wrap; }

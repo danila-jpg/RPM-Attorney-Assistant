@@ -1,0 +1,19 @@
+﻿<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поддержка · RPM Attorney Assistant</title><link rel="stylesheet" href="/rpm-base.css"><link rel="stylesheet" href="/app/guest-support.css"><script defer src="/app/guest-support.js"></script></head>
+<body><main><a href="/support">← Центр поддержки</a><h1>Гостевая поддержка</h1>
+<p id="guest-status" role="status"></p>
+<form id="guest-create">
+<label>RP-никнейм <input name="nickname" minlength="2" maxlength="64" required></label>
+<label>Контакт для ответа <input name="contact" maxlength="180"></label>
+<label>Категория <select name="category"><option value="account">Аккаунт</option><option value="payment">Оплата</option><option value="technical">Техническая проблема</option><option value="other">Другое</option></select></label>
+<label>Тема <input name="subject" minlength="3" maxlength="120" required></label>
+<label>Описание <textarea name="message" minlength="3" maxlength="4000" rows="6" required></textarea></label>
+<label>Скриншот PNG или JPEG, до 1 МБ <input name="screenshot" type="file" accept="image/png,image/jpeg"></label>
+<button>Создать обращение</button></form>
+<section id="guest-thread" hidden><h2 id="guest-subject"></h2>
+<p>Сохраните ссылку для возвращения к переписке. Ссылка открывает доступ к этому обращению.</p>
+<label>Ссылка на обращение <input id="guest-link" readonly></label><button type="button" id="guest-copy">Скопировать ссылку</button>
+<ol id="guest-messages"></ol>
+<form id="guest-reply"><label>Сообщение <textarea name="message" minlength="3" maxlength="4000" rows="4" required></textarea></label><button>Отправить</button></form></section>
+</main></body></html>
