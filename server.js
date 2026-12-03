@@ -1,4 +1,5 @@
 import { completeGemini, geminiFailure } from "./gemini-completion.js";
+import { registerGeminiSettings } from "./gemini-settings.js";
 import { registerGuestSupport } from "./guest-support.js";
 import express from "express";
 import dotenv from "dotenv";
@@ -456,6 +457,7 @@ function requireOwner(req, res, next) {
 }
 
 registerPlanManagement(app, pool, requireOwner);
+registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
 
 app.get("/api/panel/permissions", (req, res) => {
   res.json({ success: true, isAdmin: req.isAdmin === true, isOwner: req.isOwner === true, isCustomer: req.isCustomer === true });

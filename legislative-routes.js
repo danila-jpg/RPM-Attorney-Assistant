@@ -1,6 +1,7 @@
 import { checksum, compareSources, currentCatalog, decodeOriginal, describeSource, indexSource, searchCatalog } from "./legislative-catalog.js";
 import { requestLimit } from "./request-limits.js";
 import { randomUUID } from "node:crypto";
+import { geminiFailure } from "./gemini-completion.js";
 import { compareRevisions } from "./law-revisions.js";
 import { canEdit } from "./legislative-editor.js";
 import { documentDisplayText, searchableEntries } from "./documents.js";
@@ -84,7 +85,14 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
     const { text, mode, server } = req.body || {};
     if (typeof text !== "string" || !text.trim() || text.length > 24000 || !["review", "draft"].includes(mode) ||
         typeof server !== "string" || !server.trim() || server.length > 100) return bad(res, "Укажите сервер и текст до 24 000 символов.");
-    const report = await review({ text, mode, server: server.trim() });
+    let report;
+    try {
+      report = await review({ text, mode, server: server.trim() });
+    } catch (error) {
+      const failure = geminiFailure(error);
+      console.error("Legislative review failed", failure.diagnostic);
+      return res.status(failure.status).json({ error: failure.message });
+    }
     const id = randomUUID();
     await pool.query("INSERT INTO rpm_legislative_bills(id,user_id,bill,server,mode,report) VALUES($1,$2,$3,$4,$5,$6)",
       [id, req.userId, text, server.trim(), mode, report]);

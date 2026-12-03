@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {APIConnectionTimeoutError, APIError} from "openai";
-import {completeGemini, geminiFailure} from "../gemini-completion.js";
+import {completeGemini, configureGemini, geminiFailure} from "../gemini-completion.js";
 test("Gemini retries transient provider failures twice and preserves the payload", async () => {
   const request = {model:"fixture",messages:[]};
   let calls = 0;
@@ -16,6 +16,34 @@ test("Gemini retries transient provider failures twice and preserves the payload
   client.chat.completions.create = async () => { calls++; throw Object.assign(new Error("quota"),{status:429}); };
   await assert.rejects(completeGemini(client,request),{message:"quota"});
   assert.equal(calls,4);
+});
+
+test("503 uses the reserve within the same deadline and the next request starts on primary", async () => {
+  const attempts = [];
+  const metrics = [];
+  const signal = AbortSignal.timeout(5_000);
+  const client = {chat:{completions:{create: async (payload, options) => {
+    attempts.push(payload.model);
+    assert.equal(options.signal, signal);
+    if (attempts.length === 1) throw Object.assign(new Error("unavailable"), { status: 503 });
+    return {};
+  }}}};
+  configureGemini(client, {
+    read: async () => ({ primary: "primary", fallback: "reserve" }),
+    record: metric => metrics.push(metric)
+  });
+  await completeGemini(client, { model: "original" }, { signal });
+  await completeGemini(client, { model: "original" }, { signal });
+  assert.deepEqual(attempts, ["primary", "reserve", "primary"]);
+  assert.deepEqual(metrics.map(({ success, switched }) => [success, switched]), [[true, true], [true, false]]);
+  for (const status of [400, 401, 403, 429]) {
+    client.chat.completions.create = async payload => {
+      assert.equal(payload.model, "primary");
+      throw Object.assign(new Error("rejected"), { status });
+    };
+    await assert.rejects(completeGemini(client, { model: "original" }, { signal }), { status });
+    assert.equal(metrics.at(-1).switched, false);
+  }
 });
 
 test("Gemini status distinguishes provider failures, deadline and internal errors", () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { requestLimit } from "./request-limits.js";
+import { geminiFailure } from "./gemini-completion.js";
 
 const path = "/api/workspace/lectures";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
@@ -67,8 +68,10 @@ export default function registerLectures(app, { pool, route, requireSession, loa
       ], Math.min(5800, 1000 + duration * 180));
       if (typeof result !== "string" || !result.trim()) return res.status(502).json({ error: "Gemini вернул пустой ответ." });
       res.json({ body: result.trim().slice(0,24000), aiDraft: true });
-    } catch {
-      res.status(502).json({ error: "Gemini не завершил запрос. Повторите попытку." });
+    } catch (error) {
+      const failure = geminiFailure(error);
+      console.error("Lecture generation failed", failure.diagnostic);
+      res.status(failure.status).json({ error: failure.message });
     } finally {
       inFlight.delete(req.userId);
     }

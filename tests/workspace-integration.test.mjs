@@ -114,6 +114,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         usageMetadata: { totalTokenCount: 200 } });
     }
     const { messages } = payload;
+    if (messages[0].content === 'Reply with a JSON object {"ok":true}.') {
+      return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    }
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
     modelContext = messages[1].content;
     if (messages[0].content.startsWith("Ты готовишь учебный")) {
@@ -383,6 +386,26 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const aiSettings = "/api/owner/ai-settings";
+  assert.equal((await send(aiSettings, { cookie })).status, 403);
+  assert.equal((await send(aiSettings, { cookie: customer.cookie })).status, 403);
+  const aiBefore = await send(aiSettings, { cookie: owner.cookie });
+  assert.equal(aiBefore.status, 200);
+  assert.equal(aiBefore.data.configured, true);
+  assert.equal(JSON.stringify(aiBefore.data).includes("fixture-model"), false);
+  const aiModels = { primary: "gemini-3.1-flash-lite", fallback: "gemini-2.5-flash-lite" };
+  assert.equal((await send(aiSettings, { method: "PUT", cookie: owner.cookie, body: aiModels,
+    headers: [["Sec-Fetch-Site", "cross-site"]] })).status, 403);
+  assert.equal((await send(aiSettings, { method: "PUT", cookie: owner.cookie,
+    body: { primary: aiModels.fallback, fallback: aiModels.primary } })).status, 400);
+  assert.equal((await send(aiSettings, { method: "PUT", cookie: owner.cookie, body: aiModels })).status, 200);
+  assert.equal((await send(aiSettings, { cookie: owner.cookie })).data.fallback, aiModels.fallback);
+  const aiCheck = await send(aiSettings + "/check", { method: "POST", cookie: owner.cookie, body: {} });
+  assert.equal(aiCheck.status, 200);
+  assert.deepEqual(aiCheck.data.lastCheck.models.map(({ model, status }) => [model, status]),
+    [[aiModels.primary, 200], [aiModels.fallback, 200]]);
+  assert.equal((await send(aiSettings, { method: "PUT", cookie: owner.cookie,
+    body: { primary: aiBefore.data.primary, fallback: "" } })).status, 200);
   const guest = await send("/api/guest-support",{method:"POST",body:{
     nickname:"Fixture Guest",category:"technical",subject:"Гостевое обращение",message:"Проверка гостевой переписки"
   }});
@@ -1576,6 +1599,12 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         await accountPage.screenshot({path:".workspace-test/v011-guest.png"});
         await accountPage.close();
       }
+      await ownerPage.goto(origin + "/owner#aiSettings");
+      await ownerPage.getByRole("button", { name: "Проверить подключение" }).waitFor();
+      await ownerPage.waitForFunction(() => !document.getElementById("checkGemini").disabled);
+      assert.equal(await ownerPage.getByLabel("Основная модель").inputValue(), aiBefore.data.primary);
+      await ownerPage.getByRole("button", { name: "Проверить подключение" }).click();
+      await ownerPage.getByText("Проверка завершена.").waitFor();
       await ownerPage.goto(origin + "/owner#governmentTrainingResults");
       const ownerResults = ownerPage.locator("#governmentTrainingResults");
       await ownerResults.getByRole("cell",{name:"100/100",exact:true}).waitFor();

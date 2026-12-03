@@ -2,6 +2,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { APIConnectionTimeoutError, APIError } from "openai";
 
 const transientStatuses = [502, 503, 504];
+const routing = new WeakMap();
+
+export function configureGemini(client, configuration) {
+  routing.set(client, configuration);
+}
 
 export function geminiFailure(error) {
   const providerStatus = error instanceof APIError ? error.status : undefined;
@@ -22,18 +27,41 @@ export function geminiFailure(error) {
   } };
 }
 
-export async function completeGemini(client, payload, options = {}) {
+export async function completeGemini(client, payload, { retryConnection = false, ...options } = {}) {
   const signal = options.signal ?? AbortSignal.timeout(35_000);
-  for (let attempt = 0; ; attempt++) {
-    signal.throwIfAborted();
-    try {
-      return await client.chat.completions.create(payload, { ...options, signal, maxRetries: 0 });
-    } catch (error) {
-      if (signal.aborted) signal.throwIfAborted();
-      if (attempt === 2 || !transientStatuses.includes(error.status)) throw error;
-      const backoff = Math.max(400 * 2 ** attempt, Number(error.headers?.get?.("retry-after")) * 1000 || 0);
-      if (backoff > 4000) throw error;
-      await delay(backoff, undefined, { signal });
+  const config = routing.get(client);
+  const { primary, fallback } = config ? await config.read() : { primary: payload.model };
+  const started = performance.now();
+  let model = primary;
+  let switched = false;
+  let success = false;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        const result = await client.chat.completions.create(
+          model === payload.model ? payload : { ...payload, model },
+          { ...options, signal, maxRetries: 0 }
+        );
+        success = true;
+        return result;
+      } catch (error) {
+        if (signal.aborted) signal.throwIfAborted();
+        const connectionFailed = retryConnection && ["APIConnectionError", "APIConnectionTimeoutError"]
+          .includes(error.constructor?.name);
+        if (attempt === 2 || (!transientStatuses.includes(error.status) && !connectionFailed)) throw error;
+        const retryAfter = Number(error.headers?.get?.("retry-after")) * 1000 || 0;
+        if (error.status === 503 && fallback && !switched && fallback !== primary) {
+          model = fallback;
+          switched = true;
+          continue;
+        }
+        const backoff = Math.max(400 * 2 ** attempt, retryAfter);
+        if (backoff > 4000) throw error;
+        await delay(backoff, undefined, { signal });
+      }
     }
+  } finally {
+    config?.record({ success, switched, elapsed: Math.round(performance.now() - started) });
   }
 }

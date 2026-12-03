@@ -208,6 +208,21 @@
   });
   void load().catch(error => { status.textContent = error.message; });
 </script>
+<section class="section" id="aiSettings" hidden>
+  <h2>Настройки ИИ</h2>
+  <form id="geminiSettingsForm" class="form">
+    <label>Основная модель<select name="primary" required></select></label>
+    <label>Резервная модель<select name="fallback"></select></label>
+    <div class="toolbar wide">
+      <button type="submit" disabled>Сохранить</button>
+      <button type="button" class="secondary" id="checkGemini" disabled>Проверить подключение</button>
+    </div>
+  </form>
+  <p id="geminiSettingsFeedback" class="notice" role="status"></p>
+  <p id="geminiLastCheck"></p>
+  <dl id="geminiMetrics" class="form"></dl>
+</section>
+<script type="module" src="/owner-ai-settings.js"></script>
 <section class="section" id="workspaceAnnouncements"><h2>Уведомления</h2>
 <form id="richAnnouncementForm" class="form">
 <label class="wide">Заголовок <input name="title" maxlength="240" required></label>

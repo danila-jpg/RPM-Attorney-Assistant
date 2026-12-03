@@ -23,6 +23,7 @@ const groups = [
     ["ownerHelpMetrics","Центр помощи","?","ownerHelpMetrics"]
   ]],
   ["Система",[
+    ["aiSettings","Настройки ИИ","⚙","aiSettings"],
     ["legislativeAccess","Доступ к Legislative Studio","⚿","legislativeAccess"],
     ["governmentTrainingResults","Результаты обучения","▥","governmentTrainingResults"],
     ["metrics","Метрики инструментов","▥","ownerLiveMetrics"],["audit","Журнал действий","◷","audit"]
