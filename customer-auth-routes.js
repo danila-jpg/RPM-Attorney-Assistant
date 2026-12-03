@@ -1199,7 +1199,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
                AND m.read_at IS NULL
            ) AS unread_count
          FROM rpm_support_tickets t
-         WHERE t.user_id = $1
+         WHERE t.user_id = $1 AND t.customer_deleted_at IS NULL
          ORDER BY t.last_message_at DESC, t.id DESC`,
         [req.session.userId]
       );
@@ -1284,7 +1284,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       const ticket = await pool.query(
         `SELECT id, subject, status, created_at, updated_at
          FROM rpm_support_tickets
-         WHERE id = $1 AND user_id = $2`,
+         WHERE id = $1 AND user_id = $2 AND customer_deleted_at IS NULL`,
         [ticketId, req.session.userId]
       );
 
@@ -1345,7 +1345,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       const ticket = await db.query(
         `SELECT id, status
          FROM rpm_support_tickets
-         WHERE id = $1 AND user_id = $2
+         WHERE id = $1 AND user_id = $2 AND customer_deleted_at IS NULL
          FOR UPDATE`,
         [ticketId, req.session.userId]
       );
@@ -1399,10 +1399,10 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       if (!(await checkSupportAccess(req, res))) return;
 
       const result = await pool.query(
-        `DELETE FROM rpm_support_tickets
+        `UPDATE rpm_support_tickets SET customer_deleted_at = NOW()
          WHERE id = $1
            AND user_id = $2
-           AND status = 'closed'
+           AND status = 'closed' AND customer_deleted_at IS NULL
          RETURNING id`,
         [ticketId, req.session.userId]
       );
