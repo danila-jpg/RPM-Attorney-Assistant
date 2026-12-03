@@ -119,6 +119,26 @@
   <div id="governmentTrainingSettings" class="bar-list"></div>
 </section>
 <script type="module" src="/government-training-results.js"></script>
+<section class="section" id="normativeSources" hidden>
+  <div class="toolbar"><h2>Нормативная база</h2><button id="normative-add" type="button">Добавить документ</button></div>
+  <p>Подтверждённая редакция используется юридическим ИИ как применимый источник для указанного сервера. Материалы на проверке доступны владельцу.</p>
+  <div id="normative-tabs" class="partner-actions" aria-label="Категории документов"></div>
+  <div class="form"><label>Поиск <input id="normative-query" type="search"></label><label>Сортировка <select id="normative-sort"><option value="title">По названию</option><option value="updated">По обновлению</option></select></label></div>
+  <p id="normative-status" role="status"></p><div id="normative-list" class="normative-grid"></div>
+  <dialog id="normative-dialog"><div class="toolbar"><h3 id="normative-dialog-title">Документ</h3><button id="normative-close" type="button" class="secondary">Закрыть</button></div>
+    <div id="normative-detail"></div><form id="normative-form" class="form" hidden>
+      <label class="wide">Название <input name="title" maxlength="500" required></label>
+      <label>Тип <select name="documentType"><option value="law">Закон IC</option><option value="charter">Устав IC</option><option value="policy">Регламент IC</option><option value="ooc">Правила OOC</option></select></label>
+      <label>Категория <input name="category" maxlength="500" required></label>
+      <label>Сервер <input name="server" maxlength="100" required></label>
+      <label>Первоисточник <input name="url" type="url" maxlength="500"></label>
+      <label>Дата утверждения <input name="approved" type="date"></label><label>Вступление в силу <input name="effective" type="date"></label>
+      <label class="wide">Оригинал TXT <input id="normative-file" type="file" accept=".txt,text/plain"></label>
+      <label class="wide">Или вставьте текст <textarea name="text" rows="8" maxlength="150000"></textarea></label>
+      <div class="wide partner-actions"><button type="button" id="normative-preview" class="secondary">Предпросмотр</button><button>Сохранить на проверку</button></div>
+    </form><p id="normative-dialog-status" role="status"></p></dialog>
+</section>
+<script type="module" src="/owner-normative.js"></script>
 <section class="section" id="governmentEditions"><h2>Документы Мэрии и редакции</h2>
   <form id="governmentEditionEditor" class="form">
     <label class="wide">Добавить редакцию к документу<select id="governmentEditionOriginals"></select></label>

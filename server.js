@@ -1419,7 +1419,7 @@ app.post("/api/admin/orders/:id/reject", async (req, res) => {
 });
 app.get(["/", "/index.html"], sendWorkspace);
 app.get("/project-rules", (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative.html")));
-app.get("/owner/legislative", requireOwner, (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative.html")));
+app.get("/owner/legislative", requireOwner, (_req, res) => res.redirect("/owner#normativeSources"));
 app.use((req, res, next) => {
   let pathname;
   try {

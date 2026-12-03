@@ -83,7 +83,7 @@ export function indexSource(row) {
       const heading = value.match(/^Глава\s+([IVXLCDM]+)\./iu);
       if (heading) chapter = heading[1].toUpperCase();
       const number = value.match(/^Статья\s+(\d+)\./iu)?.[1];
-      if (number && chapter) markers.push({ line, chapter, number, kind: "article" });
+      if (number) markers.push({ line, chapter, number, kind: "article" });
       continue;
     }
     const heading = /^(?:правила|основные правила|дополнение|общие правила)(?!\p{L})/iu.test(value) ||
@@ -130,7 +130,7 @@ export async function currentCatalog(db) {
 
 export function lawDocument(row) {
   const entries = indexSource(row);
-  return { id: row.source_id, documentId: row.source_id, name: row.metadata.title, type: "law", kind: "IC",
+  return { id: row.source_id, documentId: row.source_id, name: row.metadata.title, type: row.metadata.documentType || "law", kind: "IC",
     managedSource: true, source: row.metadata.url || row.metadata.path, revision: row.metadata.signed_date || row.sha256.slice(0, 12),
     sourceStatus: row.status, effectiveFrom: row.metadata.effective || null,
     fullText: decodeOriginal(row.original), structure: entries.map(entry => ({ ...entry, article: entry.number })),

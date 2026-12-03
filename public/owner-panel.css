@@ -33,3 +33,13 @@
   #mainTabs { grid-row:auto; position:static; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); max-height:38vh; margin-bottom:.65rem; }
 }
 @media(max-width:520px) { .wrap .partner-actions { flex-wrap:wrap; } }
+
+#normative-tabs { flex-wrap:wrap; margin-block:1rem; }
+#normative-tabs [aria-pressed="true"] { background:var(--accent); color:var(--accent-text); }
+.normative-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:.8rem; }
+.normative-grid h3 { margin-top:0; }
+.normative-grid article { overflow-wrap:anywhere; }
+#normative-dialog { width:min(52rem,calc(100% - 2rem)); max-height:85vh; color:var(--text); background:var(--surface); border:1px solid var(--border); border-radius:var(--rpm-card-radius); }
+#normative-dialog::backdrop { background:#0008; }
+#normative-dialog pre { max-height:48vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:.75rem; background:var(--surface-hover); border-radius:.6rem; }
+#normative-dialog textarea { width:100%; min-width:0; background:var(--input-bg); color:var(--text); }

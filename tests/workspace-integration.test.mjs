@@ -372,6 +372,13 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const normative = "/api/owner/legislative";
+  assert.equal((await send(normative,{cookie:customer.cookie})).status,403);
+  const normativeRows = (await send(normative,{cookie:owner.cookie})).data;
+  assert.ok(normativeRows.some(item=>item.id==="judicial" && item.status==="library"));
+  assert.ok(normativeRows.some(item=>item.id==="judicial" && item.status==="pending"));
+  assert.ok(normativeRows.some(item=>item.id==="charter-municipality"));
+  assert.match((await send(normative+"/library/judicial",{cookie:owner.cookie})).data.original,/Глава XIV/u);
   const richPath = "/api/workspace/rich-announcements";
   const richId = "d7023d55-70ea-4cb0-b299-4e424598e892";
   const richData = {title:"Форматированный тест",source:"<p><strong>Важное</strong><script>bad()</script></p>",format:"html",
@@ -1535,6 +1542,23 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/owner-notices-"+width+".png"});
       }
       await ownerPage.setViewportSize({width:1366,height:768});
+      await ownerPage.goto(origin + "/owner/legislative");
+      const normativePanel = ownerPage.locator("#normativeSources");
+      await normativePanel.getByLabel("Поиск",{exact:true}).fill("Судебный кодекс");
+      await normativePanel.getByRole("heading",{name:/^Судебный кодекс$/iu}).first().waitFor();
+      assert.equal(await ownerPage.locator('#mainTabs a[aria-current="page"]').innerText().then(text=>text.trim().endsWith("Нормативная база")),true);
+      await normativePanel.getByRole("button",{name:"Добавить документ"}).click();
+      await normativePanel.getByRole("dialog").getByLabel("Название",{exact:true}).fill("Тестовый норматив");
+      await normativePanel.getByRole("dialog").getByLabel("Категория",{exact:true}).fill("Тестирование");
+      await normativePanel.getByRole("dialog").getByLabel("Сервер",{exact:true}).fill("SOUTH");
+      await normativePanel.getByRole("dialog").getByLabel("Или вставьте текст").fill("Статья 1. Тестовый норматив.");
+      await normativePanel.getByRole("button",{name:"Предпросмотр"}).click();
+      await normativePanel.locator("#normative-detail pre").getByText("Статья 1. Тестовый норматив.").waitFor();
+      await normativePanel.getByRole("button",{name:"Сохранить на проверку"}).click();
+      await normativePanel.getByRole("dialog").waitFor({state:"hidden"});
+      await normativePanel.getByLabel("Поиск",{exact:true}).fill("Тестовый норматив");
+      await normativePanel.getByRole("heading",{name:"Тестовый норматив"}).waitFor();
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/owner-normative.png"});
       await ownerPage.goto(origin + "/index.html");
       const studioEntry = ownerPage.locator('#mainNavigation [data-tab="legislative"]');
       await studioEntry.click();

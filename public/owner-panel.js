@@ -17,7 +17,7 @@ const groups = [
   ]],
   ["Контент",[
     ["workspaceAnnouncements","Уведомления","✦","workspaceAnnouncements"],
-    ["sources","Законодательство и правила","§",null,"/owner/legislative"],
+    ["normativeSources","Нормативная база","§","normativeSources"],
     ["governmentEditions","Документы Мэрии","▤","governmentEditions"],
     ["roleplayOwner","RP-отыгровки","◇","roleplayOwner"],["governmentLinks","Ссылки и аттестации","↗","governmentLinks"],
     ["ownerHelpMetrics","Центр помощи","?","ownerHelpMetrics"]
@@ -42,7 +42,7 @@ if ($("ownerPracticeUsage")) {
   if (panel) panels.set(panel,"metrics");
 }
 for (const child of wrap.children) {
-  if (!panels.has(child) && child.matches(".section,.layout,.grid,.filters,details")) panels.set(child,"overview");
+  if (!panels.has(child) && child.matches(".section,.layout,.grid,.filters,details,#globalMessage")) panels.set(child,"overview");
 }
 function navigate(key) {
   if (location.hash !== "#"+key) location.hash=key;

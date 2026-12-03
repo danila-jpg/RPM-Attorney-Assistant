@@ -3,6 +3,7 @@ import { requestLimit } from "./request-limits.js";
 import { randomUUID } from "node:crypto";
 import { compareRevisions } from "./law-revisions.js";
 import { canEdit } from "./legislative-editor.js";
+import { documentDisplayText, searchableEntries } from "./documents.js";
 
 const publicStatus = "status IN ('received','confirmed','archived')";
 const validHash = value => /^[a-f0-9]{64}$/u.test(value || "");
@@ -44,13 +45,13 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
     const history = owner ? (await pool.query(`SELECT action,actor,metadata,created_at
       FROM rpm_legislative_history WHERE sha256=$1 ORDER BY id DESC`, [row.sha256])).rows : undefined;
     let legacy;
-    if (owner && ["state-organizations","judicial"].includes(row.source_id)) {
+    if (owner && row.kind === "IC") {
       const laws = await loadLegacyLaws();
       legacy = [...getDocuments(laws), ...(laws.archivedDocuments || [])].find(doc => doc && doc.status !== "draft" &&
         (doc.id === row.source_id || doc.documentId === row.source_id || (row.source_id === "state-organizations" && /о государственных организациях/iu.test(doc.name))));
     }
     res.json({ source: describeSource(row), original: decodeOriginal(row.original), provisions: indexSource(row), revisions: rows, history,
-      legacy: legacy ? { name: legacy.name, changes: compareRevisions(legacy, makeLaw(row)) } : undefined });
+      legacy: legacy ? { name: legacy.name, original:documentDisplayText(legacy), changes: compareRevisions(legacy, makeLaw(row)) } : undefined });
   };
   app.get("/api/legislative/revisions/:sha", detail(false));
   app.get("/api/legislative/revisions/:sha/original", async (req, res) => {
@@ -104,13 +105,32 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
   });
   app.get("/api/owner/legislative", requireOwner, async (_req, res) => {
     const { rows } = await pool.query("SELECT * FROM rpm_legislative_sources ORDER BY source_id,created_at DESC");
-    res.json(rows.map(describeSource));
+    const laws = await loadLaws();
+    const library = getDocuments(laws).filter(doc => ["law","charter","policy"].includes(doc.type) && !doc.managedSource);
+    res.json([...rows.map(row => {
+      const entries = indexSource(row);
+      return {...describeSource(row),updatedAt:row.updated_at || row.created_at,
+        chapterCount:new Set(entries.map(item=>item.chapter).filter(Boolean)).size,
+        articleCount:entries.filter(item=>item.kind==="article").length};
+    }),...library.map(doc => {
+      const entries = searchableEntries(doc);
+      return {id:doc.id,title:doc.name,kind:"IC",documentType:doc.type,category:doc.category || doc.organization,
+        status:"library",revision:doc.revision,updatedAt:doc.addedAt,server:doc.server,
+        chapterCount:new Set(entries.map(item=>item.chapter).filter(Boolean)).size,
+        articleCount:entries.filter(item=>item.kind==="article").length};
+    })]);
+  });
+  app.get("/api/owner/legislative/library/:id", requireOwner, async (req,res) => {
+    const doc = getDocuments(await loadLaws()).find(item=>item.id===req.params.id && ["law","charter","policy"].includes(item.type));
+    if (!doc) return res.sendStatus(404);
+    res.json({original:documentDisplayText(doc),title:doc.name});
   });
   app.get("/api/owner/legislative/revisions/:sha", requireOwner, detail(true));
   app.get("/api/owner/legislative/compare", requireOwner, comparison(true));
   app.post("/api/owner/legislative", requireOwner, async (req, res) => {
-    const { sourceId, kind, file, title, category, server, approved, effective, url } = req.body || {};
-    if (typeof sourceId !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}$/u.test(sourceId) || !["IC", "OOC"].includes(kind) ||
+    const { sourceId = "source-" + randomUUID(), kind, file, title, category, server, approved, effective, url, documentType = "law" } = req.body || {};
+    if (typeof sourceId !== "string" || !/^[a-z0-9][a-z0-9_-]{0,99}$/u.test(sourceId) || !["IC", "OOC"].includes(kind) ||
+        !["law","charter","policy"].includes(documentType) ||
         typeof file !== "string" || file.length > 1400000 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(file) ||
         ![title, category, server, approved, effective, url].every(value => typeof value === "string" && value.length <= 500) ||
         !title.trim() || !category.trim() || !validDate(approved) || !validDate(effective) || (url && !/^https?:\/\/[^\s]+$/iu.test(url))) {
@@ -122,7 +142,7 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
     try { decoded = decodeOriginal(original); } catch { return bad(res, "Файл должен быть в UTF‑8."); }
     if (!decoded.trim() || decoded.includes("\0")) return bad(res, "Файл не содержит допустимого текста.");
     const sha = checksum(original);
-    const metadata = { title, category, server, approved, effective, url };
+    const metadata = { title, category, server, approved, effective, url, documentType };
     if (!indexSource({ source_id: sourceId, kind, metadata, original, sha256: sha }).length) return bad(res, "Положения не распознаны.");
     const result = await updateSource(pool, sourceId, db => db.query(`WITH inserted AS (
       INSERT INTO rpm_legislative_sources(source_id,sha256,kind,metadata,original,status)
@@ -135,12 +155,18 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
     res.status(201).json({ sha256: sha });
   });
   app.patch("/api/owner/legislative/revisions/:sha", requireOwner, async (req, res) => {
-    const { action, server, category, approved, effective } = req.body || {};
+    const { action, server, category, approved, effective, title, url } = req.body || {};
     if (!["confirm", "archive", "reindex", "metadata"].includes(action)) return bad(res, "Неизвестное действие.");
     if (action === "metadata" && (![server, category, approved, effective].every(value => typeof value === "string" && value.length <= 500) ||
-        !category.trim() || !validDate(approved) || !validDate(effective))) return bad(res, "Проверьте реквизиты.");
+        !category.trim() || !validDate(approved) || !validDate(effective) ||
+        (title !== undefined && (typeof title !== "string" || !title.trim() || title.length > 500)) ||
+        (url !== undefined && (typeof url !== "string" || url.length > 500 || (url && !/^https?:\/\/[^\s]+$/iu.test(url)))))) return bad(res, "Проверьте реквизиты.");
     const row = await getRevision(req.params.sha, true);
     if (!row) return res.sendStatus(404);
+    if (action === "confirm" && (!row.metadata.server?.trim() || !row.metadata.effective ||
+        row.metadata.effective > new Date().toISOString().slice(0,10))) {
+      return bad(res,"Укажите сервер и наступившую дату вступления в силу в сведениях редакции.");
+    }
     await updateSource(pool, row.source_id, async db => {
       const { rows: [current] } = await db.query("SELECT status FROM rpm_legislative_sources WHERE sha256=$1", [row.sha256]);
       if (action === "confirm") {
@@ -159,7 +185,8 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
       await db.query(`WITH changed AS (UPDATE rpm_legislative_sources
         SET status=COALESCE($2,status), metadata=metadata || $3::jsonb WHERE sha256=$1 RETURNING sha256,metadata)
         INSERT INTO rpm_legislative_history(sha256,actor,action,metadata) SELECT sha256,$4,$5,metadata FROM changed`,
-      [row.sha256, state, action === "metadata" ? { server, category, approved, effective } : {}, req.userId, action]);
+      [row.sha256, state, action === "metadata" ? { server, category, approved, effective,
+        ...(title === undefined ? {} : {title:title.trim()}), ...(url === undefined ? {} : {url}) } : {}, req.userId, action]);
     });
     res.json({ recheckSuggested: ["confirm", "archive", "metadata"].includes(action) });
   });
