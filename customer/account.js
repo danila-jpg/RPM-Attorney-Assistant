@@ -65,7 +65,6 @@ async function loadAccount() {
       status.style.color = "var(--danger)";
     }
 
-    document.getElementById("renewalSection").hidden = isAdmin;
     if (!isAdmin) {
       const catalog = document.getElementById("renewalPlans");
       const { mountPlanCards } = await subscriptionPlans;
@@ -73,8 +72,6 @@ async function loadAccount() {
         .then(() => { document.getElementById("renewalButton").disabled = !catalog.querySelector("input"); })
         .catch(error => { catalog.textContent = error.message; });
     }
-    document.getElementById("supportSection").hidden =
-      !(licenseActive || isAdmin);
     document.getElementById("assistantLink").hidden = !(licenseActive || isAdmin);
   } catch (error) {
     status.textContent = "Ошибка соединения";

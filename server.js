@@ -1,3 +1,4 @@
+import { completeGemini } from "./gemini-completion.js";
 import { registerGuestSupport } from "./guest-support.js";
 import express from "express";
 import dotenv from "dotenv";
@@ -1531,7 +1532,7 @@ registerWorkspace(app, {
     return (await currentCatalog(pool)).filter(row => row.kind === "OOC").map(projectTrainingDocument);
   },
   generateText: client && (async (messages, maxTokens) => {
-    const completion = await client.chat.completions.create({ model: MODEL, messages, max_tokens: maxTokens });
+    const completion = await completeGemini(client, { model: MODEL, messages, max_tokens: maxTokens });
     return completion.choices?.[0]?.message?.content;
   })
 });
@@ -3086,7 +3087,7 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
 
     const instructions = mode === "police_check" ? createPoliceCheckInstructions() : createInstructions({ mode });
 
-    const completion = await client.chat.completions.create({
+    const completion = await completeGemini(client, {
       model: MODEL,
 
       messages: [
@@ -3137,7 +3138,7 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
     res.status(
         error.status === 429 ? 429 : 503
     ).json({
-      error: "Помощник временно недоступен. Попробуйте позже."
+      error: "Gemini временно недоступен. Повторите анализ через несколько секунд."
     });
   }
 });

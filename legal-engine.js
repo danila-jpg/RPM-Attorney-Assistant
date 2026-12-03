@@ -1,3 +1,4 @@
+import { completeGemini } from "./gemini-completion.js";
 export const legalModes = Object.freeze({
   analyze: "Анализ дела",
   police_check: "Проверка действий полиции",
@@ -92,7 +93,7 @@ export async function runLegalAnalysis({ client, model, mode, materials, records
   const usage = { inputTokens: 0, outputTokens: 0 };
   let hasUsage = false;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const completion = await client.chat.completions.create({
+    const completion = await completeGemini(client, {
       model,
       temperature: 0.1,
       max_tokens: 8192,

@@ -1,3 +1,4 @@
+import { completeGemini } from "./gemini-completion.js";
 import { runLegalAnalysis, verifyLegalCitation } from "./legal-engine.js";
 import { requestLimit } from "./request-limits.js";
 import { registerLiveTranscription } from "./live-transcription.js";
@@ -49,7 +50,7 @@ export async function analyzeLive({ client, model, detail, entries, records, sig
     const sourceId = String(index + 1);
     return [sourceId, { record, prompt: { sourceId, reference: record.reference, text: record.text.slice(0, 1600), interpretationNotes: record.interpretationNotes } }];
   }));
-  const completion = await client.chat.completions.create({
+  const completion = await completeGemini(client, {
     model, temperature: 0.1, max_tokens: detail === "instant" ? 700 : 1300,
     response_format: { type: "json_object" },
     messages: [

@@ -1348,6 +1348,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       const governmentErrors = [];
       buyerPage.on("pageerror", error => governmentErrors.push(error.message));
       await buyerPage.goto(origin + "/app/account.html");
+      for (const link of await buyerPage.locator('.account-nav a[href^="#"]').all()) {
+        await link.click();
+        assert.equal(await buyerPage.locator('.account-nav [aria-current="page"]').count(), 1);
+        assert.equal(await buyerPage.locator("main > section:visible:not(#accountHelpOffer)").count(), 1);
+      }
+      await buyerPage.locator('.account-nav a[href="#overview"]').click();
+      await buyerPage.screenshot({path:".workspace-test/v011-account-mobile.png"});
+      await buyerPage.setViewportSize({width:1366,height:768});
+      await buyerPage.screenshot({path:".workspace-test/v011-account-desktop.png"});
+      await buyerPage.setViewportSize({width:390,height:844});
       await buyerPage.getByRole("link", { name: "Адвокатская практика", exact: true }).click();
       await buyerPage.locator("#practiceOverviewMetrics").getByRole("heading", { name: "Доход за период" }).waitFor();
       await buyerPage.locator("#practiceClientsTab").click();
