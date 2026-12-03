@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { seedLegislativeCatalog } from "./legislative-catalog.js";
 
-const migrations = ["002_workspace.sql", "003_appearance.sql", "004_workspace_personal.sql", "005_subscription_plans.sql", "006_calendar_details.sql", "007_crm_clients.sql", "008_live_assistant.sql", "009_help_center.sql", "010_ank_announcement.sql", "011_request_limits.sql", "012_legal_crm.sql", "013_workspace_announcement_management.sql", "014_government_links.sql", "015_lecture_studio.sql", "016_government_editions.sql", "017_government_link_catalog.sql", "018_government_training_results.sql", "019_roleplay_library.sql", "020_legislative_sources.sql", "021_legislative_workspace.sql"];
+const migrations = ["002_workspace.sql", "003_appearance.sql", "004_workspace_personal.sql", "005_subscription_plans.sql", "006_calendar_details.sql", "007_crm_clients.sql", "008_live_assistant.sql", "009_help_center.sql", "010_ank_announcement.sql", "011_request_limits.sql", "012_legal_crm.sql", "013_workspace_announcement_management.sql", "014_government_links.sql", "015_lecture_studio.sql", "016_government_editions.sql", "017_government_link_catalog.sql", "018_government_training_results.sql", "019_roleplay_library.sql", "020_legislative_sources.sql", "021_legislative_workspace.sql", "022_rich_announcements.sql"];
 const migrationLock = 59047;
 
 export async function migrateWorkspace(pool) {

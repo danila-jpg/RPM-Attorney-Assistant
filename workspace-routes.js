@@ -1,3 +1,4 @@
+import { registerRichAnnouncements } from "./rich-announcement-routes.js";
 import { isTheme } from "./public/theme-catalog.js";
 import { appearanceRevision, saveAppearance } from "./appearance.js";
 import { randomUUID } from "node:crypto";
@@ -524,6 +525,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     if (!result.rowCount) return res.status(404).json({ error: "Событие не найдено." });
     res.json({ removed: true });
   }));
+  registerRichAnnouncements(app,pool,route);
   app.get("/api/workspace/announcements", route(async (req, res) => {
     if (!req.isOwner || !req.adminSessionVerified) return res.status(403).json({ error: "Доступно владельцу." });
     const { rows } = await pool.query(`SELECT id,title,body,published_at,archived_at
@@ -588,7 +590,8 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
         (SELECT count(*) FROM rpm_training_attempts WHERE user_id=$1 AND mode='exam' AND completed_at IS NOT NULL)::int AS exams,
         (SELECT count(*) FROM rpm_workspace_favorites WHERE user_id=$1 AND category IN ('law','charter'))::int AS norms`, [id]),
       pool.query("SELECT kind,created_at FROM rpm_workspace_exports WHERE user_id=$1 ORDER BY created_at DESC LIMIT 5", [id]),
-      pool.query(`SELECT id,title FROM rpm_workspace_announcements WHERE published_at<=now()
+      pool.query(`SELECT id,title FROM rpm_workspace_announcements a WHERE published_at<=now() AND NOT draft
+        AND (NOT (metadata ? 'audience') OR EXISTS (SELECT 1 FROM rpm_workspace_announcement_recipients r WHERE r.announcement_id=a.id AND r.user_id=$2))
         AND (id<>ALL($1::uuid[]) OR EXISTS (SELECT 1 FROM rpm_licenses WHERE user_id=$2 AND status='active' AND expires_at>now()))
         AND archived_at IS NULL ORDER BY published_at DESC LIMIT 3`, [buyerAnnouncementIds,id])
     ]);
@@ -655,7 +658,11 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
     const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }, { rows: tasks }] = await Promise.all([
       personalOverview(userId),
       pool.query("SELECT notification_id FROM rpm_workspace_notification_reads WHERE user_id=$1", [userId]),
-      loadLaws(), pool.query("SELECT id,title,body FROM rpm_workspace_announcements WHERE published_at<=now() AND archived_at IS NULL ORDER BY (id=$1) DESC, published_at DESC LIMIT 20", [ankAnnouncementId]),
+      loadLaws(), pool.query(`SELECT id,title,body,rich_html,metadata FROM rpm_workspace_announcements a
+        WHERE published_at<=now() AND archived_at IS NULL AND NOT draft
+        AND (NOT (metadata ? 'audience') OR EXISTS (
+          SELECT 1 FROM rpm_workspace_announcement_recipients r WHERE r.announcement_id=a.id AND r.user_id=$2))
+        ORDER BY (id=$1) DESC, published_at DESC LIMIT 20`, [ankAnnouncementId,userId]),
       pool.query(`SELECT id,title,starts_at FROM rpm_workspace_events WHERE user_id=$1 AND crm_kind IS NOT NULL
         AND crm_status IN ('open','doing') AND starts_at BETWEEN now()-interval '7 days' AND now()+interval '7 days'
         ORDER BY starts_at LIMIT 30`, [userId])
@@ -685,12 +692,13 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
       result.push({ id: "revision:" + doc.id + ":" + doc.revision, title: "Новая редакция · " + doc.name,
         href: documentLink(doc.id) });
     }
-    for (const { id, title, body } of announcements) {
+    for (const { id, title, body, rich_html, metadata } of announcements) {
       if (id === ankAnnouncementId && !hasAnkNotice) continue;
       if (buyerAnnouncementIds.includes(id) && !expires) continue;
       result.push({ id: "system:" + id, title: id === crmAnnouncementId ? crmAnnouncementTitle : title,
         ...(id === ankAnnouncementId ? ankAnnouncement : id === crmAnnouncementId ? crmAnnouncement :
           id === governmentAnnouncementId ? governmentAnnouncement : body ? { paragraphs: body.split(/\n\s*\n/) } : {}),
+        ...(rich_html ? { richHtml:rich_html, summary:body.slice(0,200), category:metadata.category, icon:metadata.icon, href:metadata.href || undefined } : {}),
         ...(id === governmentAssistantAnnouncementId ? { actions: [{ label: "Открыть Government Assistant", href: "/?tab=government" }] } : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));

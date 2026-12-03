@@ -33,17 +33,13 @@
 #governmentTrainingSettings button { white-space:normal; padding:.6rem .8rem; }
 #workspaceAnnouncements .card p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #workspaceAnnouncementPreview { margin-block-start: 1rem; }
-</style></head>
+</style><link rel="stylesheet" href="/owner-panel.css"></head>
 <body data-panel-appearance><link rel="stylesheet" href="/password-visibility.css"><script defer src="/password-visibility.js"></script><div class="wrap">
 <header class="top"><div><div class="brand">RPM ATTORNEY ASSISTANT / OWNER</div><h1>Панель владельца</h1></div><div class="owner">QuantumMuse · Владелец</div></header>
 <div class="filters"><label>С даты<input id="dateFrom" type="date"></label><label>По дату<input id="dateTo" type="date"></label><button id="applyDates">Применить период</button><button class="secondary" id="exportCsv">Экспорт CSV</button><a href="/" style="color:var(--accent);align-self:center">← Панель помощника</a><a href="/admin#profile">Настройки оформления</a></div>
-<div class="tabbar" id="mainTabs">
-<button type="button" class="tab-btn active" id="tabOverview">Обзор</button>
-<a href="/owner/legislative">Источники IC и OOC</a>
-<a href="/legislative-studio">Legislative Studio и разрешения</a>
-<button type="button" class="tab-btn" id="tabOrders">Заказы</button>
-<button type="button" class="tab-btn" id="tabPlans">Тарифы</button>
-</div>
+<div class="owner-nav-tools"><button type="button" class="secondary" id="owner-menu-toggle" aria-controls="mainTabs" aria-expanded="true">☰ Разделы</button><button type="button" class="secondary" id="owner-search-open">Поиск раздела <kbd>Ctrl K</kbd></button></div>
+<nav id="mainTabs" aria-label="Управление RPM"></nav>
+<dialog id="owner-search"><form method="dialog"><button class="secondary">Закрыть</button></form><label>Поиск в панели <input type="search"></label><div id="owner-search-results"></div></dialog>
 <section class="section" id="plansSection" hidden>
   <h2>Тарифы подписки</h2>
   <p>Меньшее число в поле «Порядок» выводит тариф раньше. Изменения действуют для новых заказов.</p>
@@ -192,84 +188,29 @@
   });
   void load().catch(error => { status.textContent = error.message; });
 </script>
-<section class="section" id="workspaceAnnouncements"><h2>Управление уведомлениями</h2>
-  <form id="publishWorkspaceAnnouncement" class="form">
-    <label class="wide">Заголовок<input name="title" maxlength="240" required></label>
-    <label class="wide">Текст объявления<textarea name="body" rows="4" maxlength="4000"></textarea></label>
-    <div class="wide partner-actions">
-      <button class="secondary" type="button" id="previewAnnouncement">Предпросмотр</button>
-      <button class="primary" type="submit">Опубликовать для всех</button>
-    </div>
-  </form>
-  <article class="card" id="workspaceAnnouncementPreview" hidden></article>
-  <p id="workspaceAnnouncementStatus" role="status"></p>
-  <h3>История публикаций</h3>
-  <div id="workspaceAnnouncementHistory" class="bar-list"></div>
+<section class="section" id="workspaceAnnouncements"><h2>Уведомления</h2>
+<form id="richAnnouncementForm" class="form">
+<label class="wide">Заголовок <input name="title" maxlength="240" required></label>
+<label>Категория <input name="category" maxlength="70"></label><label>Иконка <input name="icon" maxlength="16"></label>
+<label>Приоритет <select name="priority"><option value="normal">Обычный</option><option value="important">Важный</option></select></label>
+<label>Раздел приложения <input name="href" maxlength="250" placeholder="/?tab=government"></label>
+<label>Получатели <select name="audience"><option value="buyers">Все покупатели</option><option value="active">Активная подписка</option><option value="expired">Подписка истекла</option><option value="specific">Конкретные аккаунты</option><option value="admins">Администраторы</option></select></label>
+<label>Логины через запятую <input name="usernames" maxlength="600"></label><label>Дата публикации <input name="publishAt" type="datetime-local"></label>
+<label>Шаблон <select id="announcement-template"></select></label><div><button type="button" class="secondary" id="announcement-save-template">Сохранить как шаблон</button></div>
+<div class="wide"><div id="announcement-tools" role="toolbar" aria-label="Форматирование"></div>
+<div id="announcement-editor" contenteditable="true" role="textbox" aria-label="Содержимое уведомления" aria-multiline="true"></div>
+<textarea id="announcement-markdown" hidden rows="10" aria-label="Markdown"></textarea></div>
+<div class="wide partner-actions"><button type="button" id="announcement-mode">Markdown</button><button type="button" id="announcement-reset">Новое уведомление</button>
+<button type="submit" value="draft">Сохранить черновик</button><button type="submit" value="publish">Подтвердить публикацию</button></div>
+</form>
+<p id="workspaceAnnouncementStatus" role="status"></p>
+<label>Предпросмотр <select id="announcement-preview-mode"><option value="">Текущая тема</option><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="mobile">Мобильный экран</option><option value="compact">Колокольчик</option></select></label>
+<article class="card announcement-preview" id="workspaceAnnouncementPreview"></article>
+<dialog id="announcement-confirm"><h3>Подтверждение публикации</h3><div id="announcement-confirm-body"></div><form method="dialog" class="partner-actions"><button value="cancel" class="secondary">Продолжить редактирование</button><button value="publish">Опубликовать</button></form></dialog>
+<h3>История</h3><select id="announcement-filter" aria-label="Статус уведомлений"><option value="all">Все уведомления</option><option value="draft">Черновики</option><option value="published">Опубликованные</option><option value="scheduled">Запланированные</option><option value="archived">Архив</option></select>
+<div id="workspaceAnnouncementHistory" class="bar-list"></div>
 </section>
-<script type="module">
-  import { element, request } from "/workspace-common.js";
-  const endpoint = "/api/workspace/announcements";
-  const form = document.getElementById("publishWorkspaceAnnouncement");
-  const preview = document.getElementById("workspaceAnnouncementPreview");
-  const feedback = document.getElementById("workspaceAnnouncementStatus");
-  const history = document.getElementById("workspaceAnnouncementHistory");
-  const announcementText = body => body.trim().split(/\n\s*\n/).filter(Boolean).map(text => element("p", text));
-  document.getElementById("previewAnnouncement").addEventListener("click", () => {
-    if (!form.reportValidity()) return;
-    const { title, body } = Object.fromEntries(new FormData(form));
-    preview.replaceChildren(element("h3", title.trim()), ...announcementText(body));
-    preview.hidden = false;
-  });
-  form.addEventListener("input", () => { preview.hidden = true; });
-
-  async function loadAnnouncements() {
-    try {
-      const items = await request(endpoint);
-      history.replaceChildren(...items.map(item => {
-        const card = element("article", null, { class: "card" });
-        const state = item.archived_at ? "В архиве" : "Опубликовано";
-        const action = element("button", item.archived_at ? "Восстановить" : "В архив", { type: "button", class: "secondary" });
-        action.addEventListener("click", async () => {
-          action.disabled = true;
-          try {
-            await request(endpoint + "/" + item.id, "PATCH", { archived: !item.archived_at });
-            feedback.textContent = item.archived_at ? "Объявление восстановлено." : "Объявление в архиве.";
-            await loadAnnouncements();
-          } catch (error) {
-            feedback.textContent = error.message;
-          } finally {
-            action.disabled = false;
-          }
-        });
-        card.append(element("h4", item.title),
-          element("p", state + " · " + item.audience + " · " + new Date(item.published_at).toLocaleString("ru-RU"), { class: "muted" }),
-          ...announcementText(item.body || ""), action);
-        return card;
-      }));
-      if (!items.length) history.textContent = "Опубликованных объявлений пока нет.";
-    } catch (error) {
-      feedback.textContent = error.message;
-    }
-  }
-
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
-    const submit = event.submitter;
-    submit.disabled = true;
-    try {
-      await request(endpoint, "POST", Object.fromEntries(new FormData(form)));
-      form.reset();
-      preview.hidden = true;
-      feedback.textContent = "Объявление опубликовано.";
-      await loadAnnouncements();
-    } catch (error) {
-      feedback.textContent = error.message;
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  void loadAnnouncements();
-</script>
+<script type="module" src="/owner-rich-notices.js"></script>
 <section class="section"><h2>История выплат</h2><div class="table-wrap"><table><thead><tr><th>Дата</th><th>Партнёр</th><th>Промокод</th><th>Игровой счёт</th><th>Сумма</th><th>Примечание</th></tr></thead><tbody id="payouts"><tr><td colspan="6" class="empty">Загрузка…</td></tr></tbody></table></div></section>
 <section class="section"><h2>Журнал действий владельца</h2><div class="table-wrap"><table><thead><tr><th>Дата</th><th>Действие</th><th>Объект</th><th>ID</th><th>Подробности</th></tr></thead><tbody id="audit"><tr><td colspan="5" class="empty">Загрузка…</td></tr></tbody></table></div></section>
 <div class="notice" id="globalMessage"></div>
@@ -358,30 +299,6 @@ const $=id=>document.getElementById(id);const money=n=>'$'+Number(n||0).toLocale
 async function api(url,options={}){const r=await fetch(url,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw new Error(d.error||d.message||'Ошибка '+r.status);return d}
 function dateQuery(){const f=$('dateFrom').value,t=$('dateTo').value;return '?from='+encodeURIComponent(f)+'&to='+encodeURIComponent(t)}
 let cachedOrders = [];
-
-function activateOwnerTab(tab) {
-    const wrap = document.querySelector('.wrap');
-    const header = wrap.querySelector('.top');
-    const tabs = document.getElementById('mainTabs');
-    const ordersSection = document.getElementById('ordersSection');
-    const plansSection = $('plansSection');
-
-    Array.from(wrap.children).forEach(el => {
-        if (el !== header && el !== tabs && el !== ordersSection && el !== plansSection) {
-            el.hidden = tab !== 'overview';
-        }
-    });
-
-    ordersSection.hidden = tab !== 'orders';
-    plansSection.hidden = tab !== 'plans';
-
-    $('tabOverview').classList.toggle('active', tab === 'overview');
-    $('tabOrders').classList.toggle('active', tab === 'orders');
-    $('tabPlans').classList.toggle('active', tab === 'plans');
-
-    if (tab === 'orders') loadOrders();
-    if (tab === 'plans') loadOwnerPlans();
-}
 
 const ownerPlanUrl = '/api/owner/subscription-plans';
 function ownerPlanForm(plan, suggestedOrder) {
@@ -516,14 +433,15 @@ async function loadOrders() {
     }
 }
 
-document.getElementById('tabOverview').addEventListener('click', () => activateOwnerTab('overview'));
-document.getElementById('tabOrders').addEventListener('click', () => activateOwnerTab('orders'));
-$('tabPlans').addEventListener('click', () => activateOwnerTab('plans'));
+document.addEventListener("owner-section",event=>{
+  if(event.detail==="orders") loadOrders();
+  if(event.detail==="plans") loadOwnerPlans();
+});
 document.getElementById('refreshOrders').addEventListener('click', loadOrders);
 document.getElementById('orderSearch').addEventListener('input', renderOrders);
 document.getElementById('orderStatus').addEventListener('change', renderOrders);
 
-activateOwnerTab('overview');
+
 
 async function loadAdmins() {
   const body = $("admins");
@@ -575,4 +493,4 @@ async function editPartner(p){const name=prompt('Имя партнёра:',p.dis
 async function payPartner(p){if(!confirm(`Отметить выплату ${money(p.due)} партнёру ${p.display_name} на игровой счёт ${p.bank_account}?`))return;try{const r=await api(`/api/owner/partners/${p.id}/pay`,{method:'POST',body:JSON.stringify({note:'Ручная выплата'})});$('partnerMessage').textContent=`Выплата ${money(r.amount)} записана.`;await load()}catch(e){$('partnerMessage').textContent=e.message}}
 async function togglePartner(p){try{await api(`/api/owner/partners/${p.id}`,{method:'PATCH',body:JSON.stringify({status:p.status==='active'?'inactive':'active'})});await load()}catch(e){$('partnerMessage').textContent=e.message}}
 $('applyDates').onclick=()=>load();$('exportCsv').onclick=()=>{location.href='/api/owner/export.csv'+dateQuery()};$('openPartner').onclick=()=>$('partnerModal').classList.add('open');$('closePartner').onclick=()=>$('partnerModal').classList.remove('open');$('partnerForm').addEventListener('submit',async e=>{e.preventDefault();const form=e.currentTarget;const f=new FormData(form);const body=Object.fromEntries(f.entries());body.commission_rate=Number(body.commission_rate);try{await api('/api/owner/partners',{method:'POST',body:JSON.stringify(body)});$('formMessage').textContent='Партнёр добавлен.';form.reset();await load();setTimeout(()=>$('partnerModal').classList.remove('open'),500)}catch(err){$('formMessage').textContent=err.message}});const today=new Date();$('dateTo').value=today.toISOString().slice(0,10);const six=new Date();six.setDate(six.getDate()-183);$('dateFrom').value=six.toISOString().slice(0,10);load();loadAdmins();setInterval(load,60000);
-</script></body></html>
+</script><script type="module" src="/owner-panel.js"></script></body></html>

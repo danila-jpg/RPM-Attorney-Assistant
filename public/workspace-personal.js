@@ -1,3 +1,4 @@
+import { richNotice } from "./rich-notice.js";
 import { byId, element, request } from "./workspace-common.js";
 
 import { addIcon } from "./rpm-shell.js";
@@ -113,7 +114,8 @@ async function showInbox() {
     const items = notices.map(notice => {
       const item = element("li");
       item.append(notice.href ? element("a", notice.title, { href: notice.href }) : element("span", notice.title));
-      if (notice.paragraphs?.length) item.append(...notice.paragraphs.map(text => element("p", text)));
+      if (notice.richHtml) item.append(element("p",notice.summary || ""),richNotice(notice));
+      else if (notice.paragraphs?.length) item.append(...notice.paragraphs.map(text => element("p", text)));
       if (notice.actions?.length) {
         const links = element("div", "", { class: "rpm-row" });
         links.append(...notice.actions.map(({ label, href }) => element("a", label, { href, class: "rpm-action" })));

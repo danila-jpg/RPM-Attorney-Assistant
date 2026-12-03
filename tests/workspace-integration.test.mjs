@@ -372,6 +372,25 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const richPath = "/api/workspace/rich-announcements";
+  const richId = "d7023d55-70ea-4cb0-b299-4e424598e892";
+  const richData = {title:"Форматированный тест",source:"<p><strong>Важное</strong><script>bad()</script></p>",format:"html",
+    draft:true,audience:"specific",usernames:["workspace-customer"]};
+  const writeRich = body => send(richPath+"/"+richId,{method:"PUT",cookie:owner.cookie,body});
+  const readRich = async session => (await send("/api/workspace/notifications",{cookie:session})).data.find(item=>item.id==="system:"+richId);
+  assert.equal((await send(richPath,{cookie:customer.cookie})).status,403);
+  assert.equal((await writeRich(richData)).status,200);
+  assert.equal(await readRich(customer.cookie),undefined);
+  assert.equal((await writeRich({...richData,draft:false})).status,400);
+  assert.equal((await writeRich({...richData,draft:false,confirmed:true})).status,200);
+  assert.equal((await readRich(customer.cookie)).richHtml,"<p><strong>Важное</strong></p>");
+  assert.equal(await readRich(owner.cookie),undefined);
+  assert.equal((await send("/api/workspace/notifications/read",{method:"POST",cookie:customer.cookie,body:{id:"system:"+richId}})).status,200);
+  assert.equal((await writeRich({...richData,title:"Изменённый тест",draft:false})).status,200);
+  assert.equal((await readRich(customer.cookie)).read,true);
+  assert.equal((await readRich(customer.cookie)).title,"Изменённый тест");
+  assert.equal((await send(richPath+"/"+richId+"/history",{cookie:owner.cookie})).data.length,2);
+  await send("/api/workspace/announcements/"+richId,{method:"PATCH",cookie:owner.cookie,body:{archived:true}});
   const rpEndpoint = "/api/workspace/roleplay";
   const rpData = {title:"Fixture RP",description:"",category:"",roles:[],icon:"",source:"",order:0,
     male:[{type:"mee",text:"положил бланк"}],female:[{type:"mee",text:"положила бланк"}],universal:[]};
@@ -1500,6 +1519,22 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
         await ownerResults.screenshot({path:".workspace-test/gov-owner-training-1366.png"});
       }
+      await ownerPage.goto(origin + "/owner#workspaceAnnouncements");
+      const noticeForm = ownerPage.locator("#richAnnouncementForm");
+      await noticeForm.getByLabel("Заголовок").fill("Локальная проверка редактора");
+      await ownerPage.locator("#announcement-mode").click();
+      await noticeForm.getByRole("textbox",{name:"Markdown"}).fill('**Проверка** <span style="color:#8b5cf6">Фиолетовый</span>');
+      await ownerPage.locator("#announcement-mode").click();
+      await ownerPage.locator("#announcement-editor strong").waitFor();
+      assert.match(await ownerPage.locator("#announcement-editor span").getAttribute("style"), /color:/u);
+      await noticeForm.getByRole("button",{name:"Сохранить черновик"}).click();
+      await ownerPage.getByText("Черновик сохранён.",{exact:true}).waitFor();
+      for (const [width,height] of [[1920,1080],[1366,768],[768,1024],[390,844]]) {
+        await ownerPage.setViewportSize({width,height});
+        assert.ok(await ownerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth),"Owner width "+width);
+        if (process.env.WORKSPACE_TEST_SCREENSHOTS) await ownerPage.screenshot({path:".workspace-test/owner-notices-"+width+".png"});
+      }
+      await ownerPage.setViewportSize({width:1366,height:768});
       await ownerPage.goto(origin + "/index.html");
       const studioEntry = ownerPage.locator('#mainNavigation [data-tab="legislative"]');
       await studioEntry.click();
