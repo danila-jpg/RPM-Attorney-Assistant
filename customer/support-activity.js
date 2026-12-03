@@ -2,17 +2,18 @@
 const bell = document.getElementById("workspaceNotifications");
 const target = account?.querySelector('a[href="#supportSection"]') || bell;
 const preferenceKey = "rpm-support-audio:" + (account ? "account" : "workspace");
-let audio, previous, enabled = false, volume = .25, busy = false;
+let audio, previous, enabled = false, volume = .25, busy = false, sound = "chime";
 try {
   const settings = JSON.parse(localStorage.getItem(preferenceKey) || "{}");
   enabled = settings.enabled === true;
   if (Number.isFinite(settings.volume)) volume = Math.min(1,Math.max(0,settings.volume));
+  if (settings.sound === "soft") sound = "soft";
 } catch {}
 function tone() {
   if (!audio || audio.state !== "running" || !volume) return;
   const oscillator=audio.createOscillator(), gain=audio.createGain(), now=audio.currentTime;
-  oscillator.frequency.setValueAtTime(660,now);
-  oscillator.frequency.setValueAtTime(880,now+.09);
+  oscillator.frequency.setValueAtTime(sound === "soft" ? 420 : 660,now);
+  oscillator.frequency.setValueAtTime(sound === "soft" ? 520 : 880,now+.09);
   gain.gain.setValueAtTime(volume*.14,now);
   gain.gain.exponentialRampToValueAtTime(.001,now+.23);
   oscillator.connect(gain).connect(audio.destination);
@@ -29,7 +30,10 @@ if (target) {
   const heading = document.createElement("summary");
   heading.textContent = "Звук поддержки";
   const toggle = document.createElement("input"), slider = document.createElement("input"), test = document.createElement("button");
-  const toggleLabel = document.createElement("label"), volumeLabel = document.createElement("label");
+  const toggleLabel = document.createElement("label"), volumeLabel = document.createElement("label"), soundLabel = document.createElement("label");
+  const variants = document.createElement("select");
+  variants.append(new Option("Двойной сигнал","chime"),new Option("Мягкий сигнал","soft"));
+  variants.value=sound;
   toggle.type="checkbox";
   toggle.checked=enabled;
   slider.type="range";
@@ -37,11 +41,13 @@ if (target) {
   toggleLabel.append(toggle," Включить звук");
   volumeLabel.append("Громкость",slider);
   test.type="button"; test.textContent="Проверить звук";
-  const store = () => { try { localStorage.setItem(preferenceKey,JSON.stringify({enabled,volume})); } catch {} };
+  const store = () => { try { localStorage.setItem(preferenceKey,JSON.stringify({enabled,volume,sound})); } catch {} };
   toggle.addEventListener("change",()=>{enabled=toggle.checked;store();if(enabled)void unlock().catch(()=>{});});
   slider.addEventListener("input",()=>{volume=Number(slider.value);store();});
   test.addEventListener("click",async()=>{enabled=toggle.checked=true;store();try{await unlock();tone();}catch{}});
-  settings.append(heading,toggleLabel,volumeLabel,test);
+  soundLabel.append("Сигнал",variants);
+  variants.addEventListener("change",()=>{sound=variants.value;store();});
+  settings.append(heading,toggleLabel,volumeLabel,soundLabel,test);
   (document.getElementById("supportSection") || document.getElementById("support"))?.append(settings);
   window.addEventListener("pointerdown",()=>{ if (enabled && audio?.state !== "running") void unlock().catch(()=>{}); });
   const badge=document.createElement("small");
@@ -58,8 +64,9 @@ if (target) {
       const activity=await response.json();
       badge.textContent=activity.unread?" "+activity.unread:"";
       badge.hidden=!activity.unread;
-      if (previous!==undefined && activity.latest && activity.latest!==previous && enabled) tone();
-      previous=activity.latest;
+      const latest = BigInt(activity.latest || "0");
+      if (previous!==undefined && latest>previous && enabled) tone();
+      if (previous===undefined || latest>previous) previous=latest;
     } catch {}
     finally { busy=false; }
   }
