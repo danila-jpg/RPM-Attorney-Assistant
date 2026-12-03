@@ -26,6 +26,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       device_name TEXT, revoked_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ DEFAULT now()
     );
     CREATE TABLE rpm_sessions (sid TEXT PRIMARY KEY, sess JSON NOT NULL, expire TIMESTAMP NOT NULL);
+    CREATE TABLE rpm_support_tickets (
+      id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES rpm_users, subject TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_message_at TIMESTAMPTZ NOT NULL DEFAULT now(), closed_at TIMESTAMPTZ
+    );
+    CREATE TABLE rpm_support_messages (
+      id BIGSERIAL PRIMARY KEY, ticket_id BIGINT NOT NULL REFERENCES rpm_support_tickets,
+      sender_type TEXT NOT NULL, sender_label TEXT, message TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), read_at TIMESTAMPTZ
+    );
     CREATE TABLE rpm_cases (
       id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text, user_id BIGINT REFERENCES rpm_users, title TEXT, data JSONB, updated_at TIMESTAMPTZ
     );
@@ -372,6 +382,33 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: { ...customerAppearance, theme: "invalid" } })).status, 400);
   assert.equal((await send("/api/admin/self/profile", { method: "PATCH", cookie, body: customerAppearance, headers: [["Sec-Fetch-Site","cross-site"]] })).status, 403);
   const owner = await login("workspace-owner", password);
+  const guest = await send("/api/guest-support",{method:"POST",body:{
+    nickname:"Fixture Guest",category:"technical",subject:"Гостевое обращение",message:"Проверка гостевой переписки"
+  }});
+  assert.equal(guest.status,201);
+  const capability = guest.data.url.split("#")[1];
+  const guestHeaders = [["Authorization","Bearer "+capability]];
+  const thread = "/api/guest-support/thread";
+  assert.equal((await send(thread,{})).status,404);
+  const adminThread = "/api/admin/support/tickets/"+guest.data.id+"/messages";
+  assert.equal((await send(adminThread,{cookie:customer.cookie})).status,403);
+  assert.equal((await send(adminThread,{method:"POST",cookie:owner.cookie,body:{message:"Ответ владельца",sender_label:"Подмена"}})).status,200);
+  const reply = (await send(thread,{headers:guestHeaders})).data.messages.at(-1);
+  assert.equal(reply.message,"Ответ владельца");
+  assert.notEqual(reply.sender_label,"Подмена");
+  assert.equal((await send(thread,{method:"POST",headers:guestHeaders,body:{message:"Ответ гостя"}})).status,204);
+  const supportPath = "/api/customer/support/tickets";
+  const customerTicket = await send(supportPath,{method:"POST",cookie:customer.cookie,body:{subject:"Тест архива",message:"Сохраняем переписку"}});
+  assert.equal(customerTicket.status,201);
+  const ticketId = customerTicket.data.ticket.id;
+  const adminTicket = "/api/admin/support/tickets/"+ticketId;
+  assert.equal((await send(adminTicket+"/messages",{method:"POST",cookie:owner.cookie,body:{message:"Ответ для колокольчика"}})).status,200);
+  assert.ok((await send("/api/workspace/notifications",{cookie:customer.cookie})).data.some(item=>item.href?.includes("ticket="+ticketId)));
+  assert.equal((await send(adminTicket+"/status",{method:"POST",cookie:owner.cookie,body:{status:"closed"}})).status,200);
+  assert.equal((await send(supportPath+"/"+ticketId,{method:"DELETE",cookie:customer.cookie})).status,200);
+  assert.ok((await send("/api/admin/support/tickets?archive=1",{cookie:owner.cookie})).data.tickets.some(item=>item.id===ticketId));
+  assert.ok((await send(adminTicket+"/messages",{cookie:owner.cookie})).data.messages.some(item=>item.message==="Сохраняем переписку"));
+  assert.equal((await send(adminTicket+"/restore",{method:"POST",cookie:owner.cookie})).status,204);
   const normative = "/api/owner/legislative";
   assert.equal((await send(normative,{cookie:customer.cookie})).status,403);
   const normativeRows = (await send(normative,{cookie:owner.cookie})).data;
@@ -1515,6 +1552,19 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         return {url:origin,name:value.slice(0,offset),value:value.slice(offset+1)};
       }));
       const ownerPage = await ownerContext.newPage();
+      if (process.env.WORKSPACE_TEST_SCREENSHOTS) {
+        await ownerPage.goto(origin + "/owner");
+        await ownerPage.getByRole("navigation",{name:"Управление RPM"}).waitFor();
+        await ownerPage.screenshot({path:".workspace-test/v011-owner.png"});
+        await ownerPage.goto(origin + "/index.html?tab=support");
+        await ownerPage.locator("#supportStatusFilter").selectOption("archive");
+        await ownerPage.screenshot({path:".workspace-test/v011-archive.png"});
+        const accountPage = await ownerContext.newPage();
+        await accountPage.goto(origin+"/support/guest");
+        await accountPage.getByRole("heading",{name:"Гостевая поддержка"}).waitFor();
+        await accountPage.screenshot({path:".workspace-test/v011-guest.png"});
+        await accountPage.close();
+      }
       await ownerPage.goto(origin + "/owner#governmentTrainingResults");
       const ownerResults = ownerPage.locator("#governmentTrainingResults");
       await ownerResults.getByRole("cell",{name:"100/100",exact:true}).waitFor();

@@ -655,7 +655,7 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   };
 
   async function notifications(userId) {
-    const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }, { rows: tasks }] = await Promise.all([
+    const [{ attempts, expires, events }, { rows: reads }, laws, { rows: announcements }, { rows: tasks }, {rows: support}] = await Promise.all([
       personalOverview(userId),
       pool.query("SELECT notification_id FROM rpm_workspace_notification_reads WHERE user_id=$1", [userId]),
       loadLaws(), pool.query(`SELECT id,title,body,rich_html,metadata FROM rpm_workspace_announcements a
@@ -665,7 +665,12 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
         ORDER BY (id=$1) DESC, published_at DESC LIMIT 20`, [ankAnnouncementId,userId]),
       pool.query(`SELECT id,title,starts_at FROM rpm_workspace_events WHERE user_id=$1 AND crm_kind IS NOT NULL
         AND crm_status IN ('open','doing') AND starts_at BETWEEN now()-interval '7 days' AND now()+interval '7 days'
-        ORDER BY starts_at LIMIT 30`, [userId])
+        ORDER BY starts_at LIMIT 30`, [userId]),
+      pool.query(`SELECT t.id,t.subject,m.id AS message_id,m.sender_label, left(m.message,180) AS snippet,m.created_at
+        FROM rpm_support_tickets t JOIN LATERAL (
+          SELECT id,sender_label,message,created_at FROM rpm_support_messages
+          WHERE ticket_id=t.id AND sender_type='admin' AND read_at IS NULL ORDER BY id DESC LIMIT 1
+        ) m ON true WHERE t.user_id=$1 AND t.customer_deleted_at IS NULL ORDER BY m.id DESC LIMIT 20`,[userId])
     ]);
     const result = attempts.filter(item => item.mode === "exam").map(attempt => {
       const percent = Math.round(Object.values(attempt.answers).filter(item => item.correct).length * 100 / attempt.questions.length);
@@ -702,6 +707,9 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
         ...(id === governmentAssistantAnnouncementId ? { actions: [{ label: "Открыть Government Assistant", href: "/?tab=government" }] } : {}) });
     }
     const seen = new Set(reads.map(item => item.notification_id));
+    for (const ticket of support) result.push({id:"support:"+ticket.message_id,title:"Ответ поддержки · "+ticket.subject,
+      paragraphs:[ticket.sender_label+" · "+new Date(ticket.created_at).toLocaleString("ru"),ticket.snippet],
+      href:"/app/account.html?ticket="+encodeURIComponent(ticket.id)+"#supportSection"});
     return result.map(item => ({ ...item, read: seen.has(item.id) }));
   }
   app.get("/api/workspace/notifications", route(async (req, res) => {

@@ -700,7 +700,10 @@ setInterval(() => {
   }
 }, 10000);
 
-loadSupportTickets();
+const linkedSupportTicket = new URLSearchParams(location.search).get("ticket");
+if (/^[1-9]\d{0,18}$/u.test(linkedSupportTicket || "")) {
+  openSupportTicket(linkedSupportTicket,"обращение №"+linkedSupportTicket);
+} else loadSupportTickets();
 
 /* END CUSTOMER SUPPORT LOGIC */
 
