@@ -168,6 +168,7 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
       if (action === "confirm" || (action === "metadata" && current.status === "confirmed")) {
         const applicable = action === "confirm" ? current.metadata : {server,effective};
         if (!applicable.server?.trim() || !applicable.effective || applicable.effective > new Date().toISOString().slice(0,10)) return false;
+        if (row.kind === "IC" && !/^(?:rpm\s+)?south$/iu.test(applicable.server.trim())) return false;
       }
       if (action === "confirm") {
         await db.query(`WITH archived AS (
@@ -189,7 +190,7 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
         ...(title === undefined ? {} : {title:title.trim()}), ...(url === undefined ? {} : {url}) } : {}, req.userId, action]);
       return true;
     });
-    if (!updated) return bad(res,"Укажите сервер и наступившую дату вступления в силу в сведениях редакции.");
+    if (!updated) return bad(res,"Для активации укажите сервер и наступившую дату вступления в силу. Рабочая база IC предназначена для RPM SOUTH.");
     res.json({ recheckSuggested: ["confirm", "archive", "metadata"].includes(action) });
   });
 }
