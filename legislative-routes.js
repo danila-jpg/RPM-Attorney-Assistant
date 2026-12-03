@@ -163,12 +163,12 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
         (url !== undefined && (typeof url !== "string" || url.length > 500 || (url && !/^https?:\/\/[^\s]+$/iu.test(url)))))) return bad(res, "Проверьте реквизиты.");
     const row = await getRevision(req.params.sha, true);
     if (!row) return res.sendStatus(404);
-    if (action === "confirm" && (!row.metadata.server?.trim() || !row.metadata.effective ||
-        row.metadata.effective > new Date().toISOString().slice(0,10))) {
-      return bad(res,"Укажите сервер и наступившую дату вступления в силу в сведениях редакции.");
-    }
-    await updateSource(pool, row.source_id, async db => {
-      const { rows: [current] } = await db.query("SELECT status FROM rpm_legislative_sources WHERE sha256=$1", [row.sha256]);
+    const updated = await updateSource(pool, row.source_id, async db => {
+      const { rows: [current] } = await db.query("SELECT status,metadata FROM rpm_legislative_sources WHERE sha256=$1", [row.sha256]);
+      if (action === "confirm" || (action === "metadata" && current.status === "confirmed")) {
+        const applicable = action === "confirm" ? current.metadata : {server,effective};
+        if (!applicable.server?.trim() || !applicable.effective || applicable.effective > new Date().toISOString().slice(0,10)) return false;
+      }
       if (action === "confirm") {
         await db.query(`WITH archived AS (
           UPDATE rpm_legislative_sources SET status='archived' WHERE source_id=$1 AND sha256<>$2
@@ -187,7 +187,9 @@ export function registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, l
         INSERT INTO rpm_legislative_history(sha256,actor,action,metadata) SELECT sha256,$4,$5,metadata FROM changed`,
       [row.sha256, state, action === "metadata" ? { server, category, approved, effective,
         ...(title === undefined ? {} : {title:title.trim()}), ...(url === undefined ? {} : {url}) } : {}, req.userId, action]);
+      return true;
     });
+    if (!updated) return bad(res,"Укажите сервер и наступившую дату вступления в силу в сведениях редакции.");
     res.json({ recheckSuggested: ["confirm", "archive", "metadata"].includes(action) });
   });
 }
