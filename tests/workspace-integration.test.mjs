@@ -19,11 +19,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   await db.exec(`
     CREATE TABLE rpm_users (
       id BIGSERIAL PRIMARY KEY, username TEXT UNIQUE, password_hash TEXT, status TEXT DEFAULT 'active', role TEXT DEFAULT 'customer',
-      rp_nickname TEXT, display_name TEXT, avatar_data TEXT, theme TEXT
+      rp_nickname TEXT, display_name TEXT, avatar_data TEXT, theme TEXT, created_at TIMESTAMPTZ DEFAULT now()
     );
     CREATE TABLE rpm_devices (
       id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES rpm_users, device_token_hash TEXT UNIQUE,
-      device_name TEXT, revoked_at TIMESTAMPTZ, last_seen_at TIMESTAMPTZ DEFAULT now()
+      device_name TEXT, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(), last_seen_at TIMESTAMPTZ DEFAULT now()
     );
     CREATE TABLE rpm_sessions (sid TEXT PRIMARY KEY, sess JSON NOT NULL, expire TIMESTAMP NOT NULL);
     CREATE TABLE rpm_support_tickets (
@@ -53,10 +53,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       plan_code TEXT NOT NULL CHECK (plan_code IN ('7_days', '30_days', '90_days')),
       status TEXT, starts_at TIMESTAMPTZ, expires_at TIMESTAMPTZ CHECK (expires_at > starts_at)
     );
-    CREATE TABLE rpm_partners (id BIGSERIAL PRIMARY KEY, promo_code TEXT, status TEXT, commission_rate NUMERIC);
+    CREATE TABLE rpm_partners (id BIGSERIAL PRIMARY KEY, promo_code TEXT, status TEXT, commission_rate NUMERIC,
+      display_name TEXT, created_at TIMESTAMPTZ DEFAULT now());
     CREATE TABLE rpm_referrals (user_id BIGINT UNIQUE, partner_id BIGINT, promo_code TEXT);
-    CREATE TABLE rpm_commissions (partner_id BIGINT REFERENCES rpm_partners, order_id BIGINT REFERENCES rpm_orders,
-      order_amount BIGINT, commission_rate NUMERIC, commission_amount BIGINT, status TEXT);
+    CREATE TABLE rpm_commissions (id BIGSERIAL PRIMARY KEY, partner_id BIGINT REFERENCES rpm_partners, order_id BIGINT REFERENCES rpm_orders,
+      order_amount BIGINT, commission_rate NUMERIC, commission_amount BIGINT, status TEXT, created_at TIMESTAMPTZ DEFAULT now());
     CREATE TABLE rpm_invites (id BIGSERIAL PRIMARY KEY, code_hash TEXT UNIQUE, order_id BIGINT, expires_at TIMESTAMPTZ, status TEXT, used_at TIMESTAMPTZ);
     CREATE TABLE rpm_license_logs (user_id BIGINT, license_id BIGINT, actor_type TEXT, actor_id TEXT, action TEXT, details JSONB);
   `);
