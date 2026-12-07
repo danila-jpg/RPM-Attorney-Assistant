@@ -24,6 +24,8 @@ const groups = [
   ]],
   ["Система",[
     ["aiSettings","Настройки ИИ","⚙","aiSettings"],
+    ["releaseEvent","Событие релиза","✦","releaseEvent"],
+    ["publicRelease","Публичный сайт","◇","publicRelease"],
     ["legislativeAccess","Доступ к Legislative Studio","⚿","legislativeAccess"],
     ["governmentTrainingResults","Результаты обучения","▥","governmentTrainingResults"],
     ["metrics","Метрики инструментов","▥","ownerLiveMetrics"],["audit","Журнал действий","◷","audit"]

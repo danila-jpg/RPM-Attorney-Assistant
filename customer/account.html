@@ -76,6 +76,9 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 </style>
 <link rel="stylesheet" href="/password-visibility.css">
 <script defer src="/password-visibility.js"></script>
+<link rel="stylesheet" href="/release-celebration.css">
+<link rel="stylesheet" href="/site/community.css">
+<script type="module" src="/release-celebration.js"></script>
 </head>
 <body>
 <main>
@@ -89,6 +92,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <nav class="account-nav" aria-label="Личный кабинет">
   <a class="workspace-link" href="#overview">Обзор</a>
   <a class="workspace-link" href="#profileForm">Мой профиль</a>
+  <a class="workspace-link" href="#releaseRewards">Награды</a>
   <a class="workspace-link" href="#appearanceSettings">Персонализация</a>
   <a class="workspace-link" href="#accountLicense">Подписка</a>
   <a class="workspace-link" href="#renewalSection">Продление лицензии</a>
@@ -108,6 +112,11 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 </section>
 <script type="module" src="/account-help.js"></script>
 
+<section class="support-section" id="releaseRewards">
+  <h2>Награды</h2>
+  <div class="release-reward-body"><p>Здесь появятся ваши награды.</p></div>
+  <output role="status"></output>
+</section>
 <section class="support-section" id="profilePanel"><h2>Мой профиль</h2><form id="profileForm" class="profile-form">
 <label>Логин<input id="profileLogin" name="username" minlength="3" maxlength="32" required></label>
 <label>Отображаемое имя<input id="profileName" name="display_name" maxlength="64" required></label>
@@ -167,6 +176,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <div id="devices"><div class="empty">Загрузка устройств...</div></div></section>
 
 <section id="supportSection" class="support-section">
+  <p><a class="discord-link" data-discord href="https://discord.gg/GHCx6uRtM" target="_blank" rel="noopener noreferrer">Присоединиться к Discord</a></p>
 <h2>Поддержка</h2>
 <p class="empty">Создай обращение, если нужна помощь. Ответы администрации появятся здесь.</p>
 <p>Discord администратора поддержки: <strong>Bombameneri</strong></p>
@@ -201,6 +211,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 </div>
 <div id="message" class="message"></div>
 </main>
+<script type="module" src="/site/community.js"></script>
 
 <script src="/app/account-navigation.js" defer></script>
 <script src="/app/account.js" defer></script>

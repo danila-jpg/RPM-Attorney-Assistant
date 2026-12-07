@@ -314,7 +314,7 @@ async function begin(index = 0) {
 function offer() {
   if (dialog.open || document.querySelector("dialog[open]") || location.hash === "#live") return;
   dialog.removeAttribute("data-running");
-  setTourContent("Познакомьтесь с помощником", "Пять коротких шагов покажут, где начать анализ, открыть Live Assistant и найти источники.", [
+  setTourContent("Познакомьтесь с помощником", "Познакомьтесь с анализом дел, нормативной базой, CRM и каналами помощи.", [
     button("Начать обучение", () => begin()),
     button("Пропустить", async () => { if (await progress(0, "skipped")) closeTour(); })
   ]);

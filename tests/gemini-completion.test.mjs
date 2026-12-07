@@ -46,6 +46,23 @@ test("503 uses the reserve within the same deadline and the next request starts 
   }
 });
 
+test("a missing reserve preserves the primary error and is skipped during cooldown", async () => {
+  const calls = [];
+  let primaryStatus = 503;
+  const client = {chat:{completions:{create: async ({model}) => {
+    calls.push(model);
+    throw new APIError(model === "primary" ? primaryStatus : 404, undefined, "fixture", new Headers());
+  }}}};
+  configureGemini(client, {
+    read: async () => ({primary:"primary",fallback:"reserve"}),
+    record() {}
+  });
+  await assert.rejects(completeGemini(client, {model:"primary"}), {status:503});
+  primaryStatus = 429;
+  await assert.rejects(completeGemini(client, {model:"primary"}), {status:429});
+  assert.deepEqual(calls, ["primary","reserve","primary"]);
+});
+
 test("Gemini status distinguishes provider failures, deadline and internal errors", () => {
   for (const [providerStatus, responseStatus] of [[429, 429], [503, 503], [504, 504], [401, 502]]) {
     const failure = geminiFailure(new APIError(providerStatus, undefined, "private details", new Headers()));

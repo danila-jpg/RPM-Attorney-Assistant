@@ -1,0 +1,15 @@
+a.discord-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  padding: .65rem .85rem;
+  border: 1px solid #878fff;
+  border-radius: .65rem;
+  background: #454ec5;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+a.discord-link:hover { background: #3842af; color: #fff; }
+a.discord-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.discord-link svg { flex: none; }

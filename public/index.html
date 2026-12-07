@@ -15,6 +15,7 @@
   <script defer src="/password-visibility.js"></script>
   <script type="module" src="/workspace-router.js"></script>
   <script type="module" src="/help.js"></script>
+  <script type="module" src="/site/community.js"></script>
   <link rel="stylesheet" href="/help.css">
   <script type="module" src="/live-assistant.js"></script>
   <link rel="stylesheet" href="/live-assistant.css">
@@ -727,9 +728,12 @@
 <link rel="stylesheet" href="/government.css">
 <link rel="stylesheet" href="/legislative-editor.css">
 <link rel="stylesheet" href="/lecture-studio.css">
+<link rel="stylesheet" href="/release-celebration.css">
+<link rel="stylesheet" href="/site/community.css">
+<script type="module" src="/release-celebration.js"></script>
 </head>
 
-<body class="rpm-shell">
+<body data-release-claim class="rpm-shell">
 <div id="appLoader">
   <div class="loader-logo">RPM <span>ATTORNEY ASSISTANT</span></div>
   <div class="loader-spinner"></div>
@@ -827,6 +831,8 @@
       </form>
       <div class="help-actions">
         <button id="helpTour" type="button" class="primary">Пройти обучение</button>
+        <p><a id="helpSupportLink" href="/support">Техническая поддержка</a> · <a id="helpThemeLink" href="/app/account.html#appearanceSettings">Выбор темы</a></p>
+        <a id="helpDiscordLink" class="discord-link" data-discord href="https://discord.gg/GHCx6uRtM" target="_blank" rel="noopener noreferrer">Присоединиться к Discord</a>
         <a href="/?tab=help&amp;article=faq">Частые вопросы</a>
       </div>
     </div>

@@ -28,7 +28,9 @@ import { registerHelp } from "./help-routes.js";
 import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement } from "./subscription-plans.js";
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
 import { referenceTerms } from "./reference-search.js";
-import { registerPublicSite, browserSecurity, sendProtectedPage } from "./public-site.js";
+import { registerPublicSite, browserSecurity, sendProtectedPage, sendSiteError } from "./public-site.js";
+import { registerReleaseRoutes } from "./public-release.js";
+import { registerReleaseEventOwner } from "./release-celebration.js";
 import { requestLimit } from "./request-limits.js";
 import { deviceTokensFromRequest } from "./device-cookies.js";
 
@@ -246,6 +248,7 @@ async function getOrCreateBasicAuthUserId(username, password) {
 const limitBasicFailures = requestLimit(pool, "basic:failures", 20, 15 * 60_000);
 
 async function requireAuth(req, res, next) {
+  if (["GET", "HEAD"].includes(req.method) && /^\/api\/public\/(?:community|status)\/?$/i.test(req.path)) return next();
   // Администраторская сессия: роль и устройство перепроверяются в БД.
   if (req.session?.userId && req.session?.deviceId) {
     const tokens = deviceTokensFromRequest(req);
@@ -337,6 +340,8 @@ async function requireAuth(req, res, next) {
   if (/^\/api\/(?:panel|admin\/self|documents|training|workspace|live|owner\/(?:live|help)-metrics)(?:\/|$)/i.test(req.path)) {
     return res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
   }
+  if (req.method === "GET" && !req.path.startsWith("/api/") && !req.get("Authorization") &&
+      req.get("Accept")?.includes("text/html")) return sendSiteError(res, 404);
   if (!APP_USER || !APP_PASSWORD) {
     console.error("Authentication is not configured!");
     return res.status(503).send(
@@ -435,15 +440,15 @@ registerSubscriptionCatalog(app, pool);
 
 app.use("/app", express.static(path.join(__dirname, "customer")));
 
-app.get("/admin-login", (req, res) => res.sendFile(path.join(__dirname, "private", "admin-login.html")));
+app.get("/admin-login", (req, res) => res.sendFile("admin-login.html", { root: path.join(__dirname, "private") }));
 app.get("/admin-device-recovery", (req, res) => {
-  res.set("Cache-Control", "no-store").sendFile(path.join(__dirname, "private", "admin-device-recovery.html"));
+  res.set("Cache-Control", "no-store").sendFile("admin-device-recovery.html", { root: path.join(__dirname, "private") });
 });
-for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css"]) {
-  app.get(`/${name}`, (req, res) => res.sendFile(path.join(__dirname, "public", name)));
+for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
+  app.get(`/${name}`, (req, res) => res.sendFile(name, { root: path.join(__dirname, "public") }));
 }
 
-app.get("/support/guest", (_req,res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}).sendFile(path.join(__dirname,"customer","guest-support.html")));
+app.get("/support/guest", (_req,res) => res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}).sendFile("guest-support.html", { root: path.join(__dirname, "customer") }));
 registerGuestSupport(app,pool);
 app.use(requireAuth);
 
@@ -459,6 +464,11 @@ function requireOwner(req, res, next) {
 
 registerPlanManagement(app, pool, requireOwner);
 const geminiAvailability = registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
+registerReleaseEventOwner(app, pool);
+registerReleaseRoutes(app, {
+  pool, requireOwner, checkGemini: () => geminiAvailability.check(),
+  checkLaws: async () => getDocuments(await loadLaws()).length > 0
+});
 
 app.get("/api/panel/permissions", (req, res) => {
   res.json({ success: true, isAdmin: req.isAdmin === true, isOwner: req.isOwner === true, isCustomer: req.isCustomer === true });
@@ -1425,7 +1435,7 @@ app.post("/api/admin/orders/:id/reject", async (req, res) => {
   }
 });
 app.get(["/", "/index.html"], sendWorkspace);
-app.get("/project-rules", (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative.html")));
+app.get("/project-rules", (_req, res) => res.sendFile("legislative.html", { root: path.join(__dirname, "private") }));
 app.get("/owner/legislative", requireOwner, (_req, res) => res.redirect("/owner#normativeSources"));
 app.use((req, res, next) => {
   let pathname;
@@ -1543,7 +1553,7 @@ const legislativeLimiter = (bucket, count, duration) => requestLimit(pool, bucke
 const legislativeAccess = integrateLegislativeWorkspace(app, { pool, client, model: MODEL, requireOwner, loadLaws, getDocuments,
   getSearchCorpus, rank: findRelevantArticles, limiter: legislativeLimiter,
   sendEditor: sendWorkspace });
-app.get("/legislative-studio/reviews", legislativeAccess, (_req, res) => res.sendFile(path.join(__dirname, "private", "legislative.html")));
+app.get("/legislative-studio/reviews", legislativeAccess, (_req, res) => res.sendFile("legislative.html", { root: path.join(__dirname, "private") }));
 registerLegislativeRoutes(app, { pool, requireOwner, loadLaws, loadLegacyLaws: loadBundledLaws, getDocuments,
   makeLaw: lawDocument, legislativeAccess, limiter: legislativeLimiter,
   async review({ text, mode, server }) {
@@ -3676,6 +3686,17 @@ app.get("/api/health", async (req, res) => {
 // =====================================================
 // ЗАПУСК
 // =====================================================
+app.use((req, res) => {
+  if (req.path.startsWith("/api/")) return res.status(404).json({ error: "Маршрут не найден." });
+  sendSiteError(res, 404);
+});
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  console.error("Request failed:", error.code || error.name);
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
+  if (req.path.startsWith("/api/")) return res.status(status).json({ error: "Не удалось выполнить запрос." });
+  sendSiteError(res, status);
+});
 if (process.env.RENDER === "true" || process.env.RPM_MIGRATE_WORKSPACE === "1") {
   try {
     for (let attempt = 1; ; attempt++) {

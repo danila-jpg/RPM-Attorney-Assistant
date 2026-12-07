@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { defaultDiscord } from "./public-release.js";
 
 const origin = "https://rpm-attorney-assistant.onrender.com";
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
@@ -36,6 +37,9 @@ export function browserSecurity(req, res, next) {
   });
   if (process.env.RENDER_GIT_COMMIT) res.set("X-RPM-Revision", process.env.RENDER_GIT_COMMIT);
   const safe = ["GET", "HEAD", "OPTIONS"].includes(req.method);
+  if (/^\/(?:api|app|owner|admin[^/]*|workspace|practice|charters|training|legislative-studio|index\.html)(?:\/|$)/iu.test(req.path) || req.query.tab) {
+    res.set("X-Robots-Tag", "noindex, nofollow");
+  }
   if (process.env.RENDER === "true") {
     if (!req.secure) {
       if (safe && req.originalUrl.startsWith("/")) return res.redirect(308, origin + req.originalUrl);
@@ -54,7 +58,13 @@ export function browserSecurity(req, res, next) {
   next();
 }
 
+const discord = `<a class="discord-link" data-discord href="${defaultDiscord}" target="_blank" rel="noopener noreferrer">Присоединиться к Discord</a>`;
+const community = `<section class="community"><h2>Официальное сообщество RPM Attorney Assistant</h2>
+<p>Присоединяйтесь к нашему Discord-серверу, чтобы узнавать о новых обновлениях, получать техническую поддержку, оставлять предложения и общаться с другими пользователями.</p>${discord}</section>`;
+const independence = "RPM Attorney Assistant — независимый помощник для ролевой игры. Проект не является официальным сервисом администрации RPM.";
+const communityPages = new Set(["/contacts", "/support", "/help", "/developer"]);
 const pages = {
+  "/status": ["Статус системы", '<div id="publicStatus" aria-live="polite">Проверяем сервисы…</div><noscript>Включите JavaScript для проверки статуса.</noscript>'],
   "/privacy": ["Конфиденциальность", `<h2>Аккаунт и доступ</h2><p>Для регистрации сервис получает логин, RP-никнейм, одноразовый код и выбранный для RPM пароль. Сервер хранит хеш пароля. Cookie сессии и токен устройства нужны для входа и проверки устройства. В списке устройств может отображаться информация о браузере.</p>
     <h2>Данные рабочей панели</h2><p>Сервис хранит сохранённые дела и резервные копии, данные профиля, загруженные материалы, заказы, статусы лицензий и переписку с поддержкой. Сотрудники поддержки могут работать с обращениями и сведениями об аккаунте и подписке.</p>
     <h2>ИИ и микрофон</h2><p>При запуске функций ИИ сервер может передать Google Gemini текст запроса и контекст для ответа. В режиме серверной расшифровки в Gemini передаётся звук. Обработка речи в браузере зависит от его реализации. Пароль RPM в запросы ИИ не включается.</p>
@@ -69,11 +79,13 @@ const pages = {
   "/developer": ["О разработчике", `<p>RPM Attorney Assistant — проект для работы с законодательством и юридическими ситуациями в RP.</p><p>Разработчик в Telegram · <a href="https://t.me/QuantumMuse1">@QuantumMuse1</a>. Технические вопросы принимает <a href="/support">поддержка</a>.</p>`],
   "/contacts": ["Контакты", `<p>Разработчик в Telegram · <a href="https://t.me/QuantumMuse1">@QuantumMuse1</a></p><p>Администратор технической поддержки в Discord · <strong>Bombameneri</strong></p><p><a href="/app/account.html#supportSection">Обращения в личном кабинете</a></p>`],
   "/support": ["Техническая поддержка", `<h2>Без регистрации</h2><p><a href="/support/guest">Создать гостевое обращение</a></p><h2>Из личного кабинета</h2><p>Откройте <a href="/app/account.html#supportSection">раздел обращений</a>, укажите тему и опишите шаг, на котором возникла проблема. Ответ появится в переписке.</p><h2>Если войти не удаётся</h2><p>Напишите администратору поддержки в Discord · <strong>Bombameneri</strong>. Укажите логин и текст ошибки. Не отправляйте пароль или одноразовый код.</p><p><a href="/help">Открыть центр помощи</a></p>`],
-  "/help": ["Центр помощи", `<details open><summary>Как создать аккаунт?</summary><p>После подтверждения оплаты получите одноразовый код. На <a href="/app/">странице входа</a> выберите «Регистрация» и задайте пароль для RPM.</p></details>
+  "/help": ["Центр помощи", `<details><summary>Где посмотреть награду Beta Tester?</summary><p>Откройте <a href="/app/account.html#releaseRewards">«Награды» в личном кабинете</a>. Если ваша покупка подтверждена до релиза, там появится памятная карточка. Покажите её администрации Discord для проверки идентификатора.</p></details>
+    <details open><summary>Как создать аккаунт?</summary><p>После подтверждения оплаты получите одноразовый код. На <a href="/app/">странице входа</a> выберите «Регистрация» и задайте пароль для RPM.</p></details>
     <details><summary>Как начать разбор дела?</summary><p>Откройте рабочую панель из кабинета. Укажите обстоятельства и доказательства, выберите редакцию и запустите анализ. Проверьте найденные нормы перед сохранением результата.</p></details>
     <details><summary>Что делать, если достигнут лимит устройств?</summary><p>Откройте список устройств с уже доступного устройства и отзовите лишнее. Если войти не удаётся, обратитесь в <a href="/support">поддержку</a>.</p></details>
     <details><summary>Где посмотреть срок доступа?</summary><p>Дата окончания и статус доступны в <a href="/app/account.html#accountLicense">разделе подписки</a>.</p></details>`],
   "/updates": ["История обновлений", `<p>Версия веб-приложения в пакете · ${version}</p>
+    <h2>0.12.0 · Публичный релиз</h2><p>Обновлена главная, добавлены страница статуса, официальный Discord и памятная награда Beta Tester за подтверждённую покупку до релиза. Справочник адвоката продолжает искать по базе при сбое Gemini.</p>
     <h2>0.11.0 · Management &amp; Support Update</h2><p>Обновлены личный кабинет и панель владельца. В панели доступны нормативная база и редактор форматированных уведомлений. В поддержке появились гостевые обращения, архив с восстановлением, счётчики непрочитанных и настройка звука. При временной перегрузке Gemini запрос может быть повторён автоматически.</p>
     <h2>0.10.0 · Legislative Studio</h2><p>Проекты RPM SOUTH, сравнение редакций, проверка источников IC и OOC, редактор правок и законодательные инициативы. Раздел открывается в общем рабочем пространстве RPM, наследует тему и содержит учебный пример.</p>
     <h2>0.9.4 · RP Library 2.0</h2><p>Личные и общие RP-отыгровки, отдельные поля для готовых мужского и женского вариантов, построчное копирование и история общих шаблонов.</p>
@@ -88,23 +100,40 @@ const pages = {
     <h2>Рабочая панель</h2><p>Добавлены структурированный анализ и рабочее пространство для ведения клиентов.</p>`]
 };
 
-const description = "Юридический помощник для RP. Разбор ситуаций, поиск норм, работа с делами и Live Assistant.";
+const description = "Рабочая панель адвоката в RP. Разбирайте дела, сверяйте законы, ведите клиентов и готовьтесь к игровым сценам.";
+const tools = [
+  ["Анализ юридических дел", "Соберите факты и доказательства, чтобы подготовить аргументы защиты."],
+  ["Проверка действий полиции", "Сверьте процедуру задержания и действия сотрудников с правилами RP."],
+  ["Справочник адвоката", "Ищите нормы и справочные материалы по ключевым словам даже при сбое Gemini."],
+  ["Legal CRM 2.0", "Ведите карточки клиентов, дела, задачи и финансовые записи."],
+  ["Government Assistant", "Открывайте шаблоны, документы и ссылки для работы в Мэрии."],
+  ["Legislative Studio", "Сравнивайте редакции и готовьте проекты изменений нормативных документов."],
+  ["Live Assistant", "Используйте голос и текст, чтобы запросить подсказку во время сцены."],
+  ["Lecture Studio", "Готовьте и проводите учебные лекции по материалам RP."],
+  ["RPM Training", "Разбирайте учебные сценарии и проверяйте знание правил."],
+  ["RP Library", "Находите и систематизируйте шаблоны RP-отыгровок."],
+  ["Нормативная база", "Читайте документы и проверяйте, какая редакция правил применима к делу."],
+  ["Личный кабинет", "Управляйте профилем, устройствами, заказами и подпиской."],
+  ["Техническая поддержка", "Уточняйте вопросы о доступе и следите за ответами на обращения."]
+];
 const landing = `
 <section class="hero">
-  <div><p class="eyebrow">Рабочая панель адвоката в RP</p><h1>От обстоятельств дела к аргументам защиты</h1>
-  <p class="lead">Разбирайте ситуации, сверяйте нормы и ведите дела в RPM Attorney Assistant.</p>
-  <div class="actions"><a class="button" href="/app/">Войти в аккаунт</a><a class="button secondary" href="#demo">Посмотреть интерфейс</a></div></div>
-  <figure class="hero-shot"><img src="/help-images/analysis.png" width="1036" height="971" alt="Поля формы анализа дела и выбор редакции правил"></figure>
+  <div><p class="eyebrow">Рабочая панель адвоката в RP</p><h1>RPM Attorney<br>Assistant</h1>
+  <p class="lead">Разбирайте обстоятельства дела, сверяйте редакции законов и ведите клиентов из одной рабочей панели.</p>
+  <div class="actions"><a class="button" href="/app/">Открыть помощник</a>${discord}</div>
+  <p><a href="#demo">Посмотреть интерфейс</a></p></div>
+  <figure class="hero-shot"><img src="/help-images/analysis.png" fetchpriority="high" width="1036" height="971" alt="Поля формы анализа дела и выбор редакции правил"><figcaption>Форма анализа дела в рабочей панели</figcaption></figure>
 </section>
-<section><h2>Инструменты для работы с делом</h2><div class="cards">
-  <article><h3>Разбор ситуации</h3><p>Сопоставляйте обстоятельства и доказательства с нормами и готовьте аргументы.</p></article>
-  <article><h3>Поиск норм</h3><p>Находите статьи и сверяйте редакции правил во время подготовки к RP-сцене.</p></article>
-  <article><h3>Live Assistant</h3><p>Используйте текст или голос для подсказок и поиска по материалам RPM.</p></article>
-  <article><h3>История дел</h3><p>Возвращайтесь к сохранённому разбору, когда появляются новые факты.</p></article>
+<section id="tools"><h2>Инструменты рабочей панели</h2><div class="cards">
+  ${tools.map(([name, text]) => `<article><h3>${name}</h3><p>${text}</p></article>`).join("")}
 </div></section>
-<section id="demo"><h2>Интерфейс RPM</h2><div class="demo">
+<section id="demo"><h2>Интерфейс RPM</h2><p>Скриншоты рабочего пространства с демонстрационными данными.</p><div class="demo">
   <figure><a href="/help-images/analysis.png"><img loading="lazy" src="/help-images/analysis.png" width="1036" height="971" alt="Форма структурированного анализа"></a><figcaption>Разбор дела и экспорт анализа</figcaption></figure>
+  <div class="demo-stack">
+  <figure><a href="/help-images/laws.png"><img loading="lazy" decoding="async" src="/help-images/laws.png" alt="Нормативная база с выбором документа и поиском"></a><figcaption>Поиск в нормативной базе</figcaption></figure>
+  <figure><a href="/help-images/clients.png"><img loading="lazy" decoding="async" src="/help-images/clients.png" alt="Поиск и фильтрация клиентов в Legal CRM"></a><figcaption>Поиск и фильтры Legal CRM</figcaption></figure>
   <figure><a href="/help-images/reference.png"><img loading="lazy" src="/help-images/reference.png" width="1036" height="258" alt="Поле вопроса и поиск по справочным материалам"></a><figcaption>Запрос по справочным материалам</figcaption></figure>
+  </div>
 </div></section>
 <section id="plans"><h2>Тарифы подписки</h2><p>Тарифы отличаются сроком доступа. Оплата игровой валютой RP подтверждается вручную.</p>
 <div id="publicPlanCards" class="subscription-catalog" aria-live="polite">Загрузка тарифов…</div>
@@ -114,7 +143,13 @@ const landing = `
 <details><summary>Подходит ли помощник для реальных юридических дел?</summary><p>Приложение создано для ролевой игры и работает с материалами RPM. Для ситуаций вне игры обращайтесь к квалифицированному специалисту.</p></details>
 <details><summary>Где получить помощь?</summary><p>Ответы на вопросы о входе и работе с делами собраны в <a href="/help">центре помощи</a>. По подписке и аккаунту поможет <a href="/support">техническая поддержка</a>.</p></details>
 </section>
-<section><h2>Есть вопрос о RPM?</h2><p>Разработчик в Telegram · <a href="https://t.me/QuantumMuse1">@QuantumMuse1</a>. По техническим вопросам обращайтесь в <a href="/support">поддержку</a>.</p></section>`;
+<section><h2>Поддержка и развитие</h2><div class="cards">
+  <article><h3><a href="/support">Техническая поддержка</a></h3><p>Создайте обращение в кабинете или воспользуйтесь гостевой формой.</p></article>
+  <article><h3><a href="/status">Статус системы</a></h3><p>Проверьте доступность Gemini, нормативной базы и других сервисов.</p></article>
+  <article><h3><a href="/updates">История обновлений</a></h3><p>Узнайте, что изменилось в приложении.</p></article>
+  <article><h3><a href="/developer">Разработчик</a></h3><p>Проект QuantumMuse.</p></article>
+</div></section>
+${community}`;
 
 function page(title, content, pathname) {
   const home = pathname === "/";
@@ -128,14 +163,26 @@ function page(title, content, pathname) {
 <meta property="og:title" content="${title}"><meta property="og:description" content="${summary}">
 <meta property="og:url" content="${origin + pathname}"><meta property="og:image" content="${origin}/site/preview.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:locale" content="ru_RU"><meta property="og:image:alt" content="Логотип и название RPM Attorney Assistant">
+<link rel="canonical" href="${origin + pathname}">
 <link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/site/site.css">
+<link rel="stylesheet" href="/site/community.css"><script type="module" src="/site/community.js"></script>
+${pathname === "/status" ? '<script type="module" src="/site/status.js"></script>' : ""}
 ${home ? '<link rel="stylesheet" href="/subscription-plans.css"><script type="module" src="/site/catalog.js"></script>' : ""}
 </head><body>
 <header class="wrap top"><a class="brand" href="/"><img src="/site/logo.png" width="36" height="36" alt="">RPM Attorney Assistant</a>
-<nav aria-label="Основная навигация"><a href="/#plans">Тарифы</a><a href="/help">Помощь</a><a class="button compact" href="/app/">Войти</a></nav></header>
+<nav aria-label="Основная навигация"><a href="/#tools">Инструменты</a><a href="/#plans">Тарифы</a><a href="/help">Помощь</a>${discord}<a class="button compact" href="/app/">Войти</a></nav></header>
 <main class="wrap ${home ? "" : "document"}">${home ? content : '<a href="/">← Главная</a><h1>' + title + "</h1>" + content}</main>
-<footer class="wrap"><p>RPM Attorney Assistant · v${version}</p><nav aria-label="Информация о сервисе">${links}</nav></footer>
+<footer class="wrap"><p>RPM Attorney Assistant · v${version}</p><p>${independence}</p><nav aria-label="Информация о сервисе">${links}${discord}</nav></footer>
 </body></html>`;
+}
+
+export function sendSiteError(res, status) {
+  const title = status === 404 ? "Страница не найдена" : "Не удалось открыть страницу";
+  const message = status === 404 ? "Проверьте адрес или вернитесь на главную." :
+    "Повторите попытку. Текущее состояние сервисов указано на странице статуса.";
+  res.status(status).set("X-Robots-Tag", "noindex, nofollow").type("html").send(page(title,
+    '<p>' + message + '</p><p><a href="/status">Статус системы</a></p>', "/error"));
 }
 
 export function registerPublicSite(app, root) {
@@ -144,18 +191,25 @@ export function registerPublicSite(app, root) {
     res.set("Cache-Control", "no-store");
     next();
   });
-  for (const name of ["site.css", "catalog.js", "logo.png", "preview.png"]) {
-    app.get("/site/" + name, (req, res) => res.sendFile(path.join(directory, name)));
+  for (const name of ["site.css", "catalog.js", "logo.png", "preview.png", "community.css", "community.js", "discord-icon.js", "status.js"]) {
+    app.get("/site/" + name, (req, res) => res.sendFile(name, { root: directory }));
   }
-  for (const name of ["analysis.png", "reference.png"]) {
-    app.get("/help-images/" + name, (req, res) => res.sendFile(path.join(root, "public", "help-images", name)));
+  for (const name of ["analysis.png", "reference.png", "laws.png", "clients.png"]) {
+    app.get("/help-images/" + name, (req, res) => res.sendFile(name, { root: path.join(root, "public", "help-images") }));
   }
-  app.get("/favicon.ico", (req, res) => res.sendFile(path.join(directory, "favicon.ico")));
+  app.get("/favicon.ico", (req, res) => res.sendFile("favicon.ico", { root: directory }));
+  app.get("/robots.txt", (_req, res) => res.type("text").send(
+    "User-agent: *\nDisallow: /api/\nDisallow: /owner\nDisallow: /admin\nDisallow: /app/\nSitemap: " + origin + "/sitemap.xml\n"
+  ));
+  app.get("/sitemap.xml", (_req, res) => res.type("xml").send(
+    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+    ["/", ...Object.keys(pages)].map(route => "<url><loc>" + origin + route + "</loc></url>").join("") + "</urlset>"
+  ));
   app.get("/", (req, res, next) => {
     if (typeof req.query.tab === "string") return next("route");
     res.type("html").send(page("RPM Attorney Assistant", landing, "/"));
   });
   for (const [pathname, [title, body]] of Object.entries(pages)) {
-    app.get(pathname, (req, res) => res.type("html").send(page(title, body, pathname)));
+    app.get(pathname, (req, res) => res.type("html").send(page(title, body + (communityPages.has(pathname) ? community : ""), pathname)));
   }
 }

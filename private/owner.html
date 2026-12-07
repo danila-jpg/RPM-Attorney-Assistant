@@ -33,7 +33,10 @@
 #governmentTrainingSettings button { white-space:normal; padding:.6rem .8rem; }
 #workspaceAnnouncements .card p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #workspaceAnnouncementPreview { margin-block-start: 1rem; }
-</style><link rel="stylesheet" href="/owner-panel.css"></head>
+</style><link rel="stylesheet" href="/owner-panel.css"><link rel="stylesheet" href="/release-celebration.css">
+<link rel="stylesheet" href="/site/community.css">
+<script type="module" src="/owner-release-event.js"></script>
+</head>
 <body data-panel-appearance><link rel="stylesheet" href="/password-visibility.css"><script defer src="/password-visibility.js"></script><div class="wrap">
 <header class="top"><div><div class="brand">RPM ATTORNEY ASSISTANT / OWNER</div><h1>Панель владельца</h1></div><div class="owner">QuantumMuse · Владелец</div></header>
 <div class="filters"><label>С даты<input id="dateFrom" type="date"></label><label>По дату<input id="dateTo" type="date"></label><button id="applyDates">Применить период</button><button class="secondary" id="exportCsv">Экспорт CSV</button><a href="/" style="color:var(--accent);align-self:center">← Панель помощника</a><a href="/admin#profile">Настройки оформления</a></div>
@@ -223,6 +226,43 @@
   <dl id="geminiMetrics" class="form"></dl>
 </section>
 <script type="module" src="/owner-ai-settings.js"></script>
+<section class="section" id="publicRelease" hidden>
+  <h2>Публичный сайт</h2>
+  <form class="form" id="publicReleaseForm">
+    <label class="wide">Приглашение Discord<input name="discordUrl" type="url" required></label>
+    <label>Технические работы<select name="maintenanceService">
+      <option value="">Не объявлены</option><option value="all">Все сервисы</option>
+      <option value="web">Веб-приложение</option><option value="database">PostgreSQL</option>
+      <option value="gemini">Gemini</option><option value="laws">Нормативная база</option>
+      <option value="auth">Авторизация</option><option value="support">Техническая поддержка</option>
+    </select></label>
+    <label>Окончание работ по местному времени<input name="maintenanceUntil" type="datetime-local"></label>
+    <div><button type="submit" disabled>Сохранить</button></div>
+  </form>
+  <p class="notice" id="publicReleaseMessage" role="status"></p>
+</section>
+<script type="module" src="/owner-public-release.js"></script>
+<section class="section" id="releaseEvent" hidden>
+  <h2>Событие публичного релиза</h2>
+  <p id="releaseEventStats"></p>
+  <form class="form" id="releaseEventForm">
+    <label>Версия<input name="version" required pattern="[0-9]+\.[0-9]+\.[0-9]+"></label>
+    <label>Дата и время релиза<input name="releaseAt" type="datetime-local" required></label>
+    <label>Текст поздравления<textarea name="greeting" rows="5" maxlength="2000"></textarea></label>
+    <label>Конфетти<select name="animation"><option value="0">Выключено</option><option value="4">4 секунды</option><option value="5">5 секунд</option><option value="6">6 секунд</option></select></label>
+    <label><input name="enabled" type="checkbox" disabled> Показывать событие</label>
+    <button>Сохранить настройки</button>
+    <button type="button" class="secondary" id="releaseEventPreview">Предварительный просмотр</button>
+  </form>
+  <p>Публикация активирует событие и один раз разошлёт уведомление всем покупателям.</p>
+  <label>Проверенная ревизия Render<input id="releaseVerifiedRevision" autocomplete="off" spellcheck="false"></label>
+  <button type="button" id="releaseEventPublish" disabled>Опубликовать релиз</button>
+  <form class="form" id="releaseRewardLookup">
+    <label>ID награды<input name="rewardId" maxlength="36" required></label>
+    <button>Проверить награду</button>
+  </form>
+  <p id="releaseEventStatus" role="status"></p>
+</section>
 <section class="section" id="workspaceAnnouncements"><h2>Уведомления</h2>
 <form id="richAnnouncementForm" class="form">
 <label class="wide">Заголовок <input name="title" maxlength="240" required></label>

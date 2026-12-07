@@ -5,10 +5,15 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import { migrateWorkspace } from "../workspace-migrations.js";
 import { once } from "node:events";
+import { pathToFileURL } from "node:url";
+import { resolve, sep } from "node:path";
+import { officialEvent, publishOfficialRelease } from "../release-celebration.js";
 import pg from "pg";
 import bcrypt from "bcryptjs";
 
-const testTools = new URL("../.workspace-test/node_modules/", import.meta.url);
+const testTools = process.env.WORKSPACE_TEST_TOOLS
+  ? pathToFileURL(resolve(process.env.WORKSPACE_TEST_TOOLS) + sep)
+  : new URL("../.workspace-test/node_modules/", import.meta.url);
 const pgliteModule = new URL("@electric-sql/pglite/dist/index.js", testTools);
 const hasPostgres = await access(pgliteModule).then(() => true, () => false);
 
@@ -77,7 +82,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const legacyOrder = (await db.query("SELECT * FROM rpm_orders")).rows[0];
   const legacyLicense = (await db.query("SELECT * FROM rpm_licenses")).rows[0];
   const query = async (statement, args = []) => {
-    const result = await db.query(statement, args);
+    const result = typeof statement === "string" ? await db.query(statement, args) : await db.query(statement.text, statement.values || args);
     return { ...result, rowCount: result.rows.length || result.affectedRows || 0 };
   };
   t.mock.method(pg.Pool.prototype, "query", query);
@@ -2230,4 +2235,139 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     }
     assert.equal((await attempt("fixture-ip-last", "192.0.2.90")).status, 429);
   });
+  await t.test("official release awards, account isolation and a single broadcast", async () => {
+    const ownerPath = "/api/owner/release-event";
+    const buyerPath = "/api/customer/release-event/";
+    const label = "0.12.0";
+    const date = new Date(Date.now() - 86400000).toISOString();
+    const settings = {version: label, release_at: date, greeting: "С началом нового этапа!", animation_seconds: 5, enabled: true};
+    assert.equal((await send(ownerPath, {cookie: customerAgain.cookie, method: "PUT", body: settings})).status, 403);
+    assert.equal((await send(buyerPath + "claim", {method:"POST"})).status, 401);
+    assert.equal((await send(ownerPath, {cookie: owner.cookie, method: "PUT", body: settings})).status, 204);
+    assert.equal((await send(buyerPath + "claim", {cookie: customerAgain.cookie, method:"POST"})).status, 204);
+
+    const hash = await bcrypt.hash(password, 4);
+    await query(`INSERT INTO rpm_users(username,password_hash,rp_nickname)
+      VALUES('release-tester',$1,'Алекс Морган'),('release-new',$1,'Сэм Тейлор')`, [hash]);
+    await query(`INSERT INTO rpm_orders(user_id,buyer_rp_nickname,plan_code,duration_days,amount,currency,status,confirmed_at)
+      SELECT id,rp_nickname,'7_days',7,300000,'RP','confirmed',
+        CASE WHEN username='release-tester' THEN now()-interval '10 days' ELSE now() END
+      FROM rpm_users WHERE username IN ('release-tester','release-new')`);
+    await query(`INSERT INTO rpm_licenses(user_id,order_id,plan_code,status,starts_at,expires_at)
+      SELECT o.user_id,o.id,o.plan_code,
+        CASE WHEN u.username='release-tester' THEN 'expired' ELSE 'active' END,
+        o.confirmed_at,o.confirmed_at+interval '7 days'
+      FROM rpm_orders o JOIN rpm_users u ON u.id=o.user_id WHERE u.username IN ('release-tester','release-new')`);
+
+    const tester = await login("release-tester", password, "customer");
+    const newcomer = await login("release-new", password, "customer");
+    assert.equal(tester.status, 200);
+    assert.equal(newcomer.status, 200);
+    assert.equal((await send("/api/customer/me", {cookie: tester.cookie})).data.user.has_license, false);
+    assert.equal((await send("/api/customer/cases", {cookie: tester.cookie})).status, 403);
+    assert.equal((await send("/api/panel/permissions", {cookie: tester.cookie})).status, 401);
+    assert.equal((await send(ownerPath + "/publish", {cookie: owner.cookie, method:"POST", body:{revision:"a".repeat(40)}})).status, 409);
+    const publications = await Promise.all([publishOfficialRelease({query}, label),publishOfficialRelease({query}, label)]);
+    assert.deepEqual(publications[0], publications[1]);
+    assert.ok(publications[0].recipient_count >= 2);
+    assert.equal((await send(buyerPath + "notice", {cookie: tester.cookie})).status, 200);
+    assert.match((await send(buyerPath + "notice", {cookie: newcomer.cookie})).data.rich_html, /<strong>/);
+    assert.equal((await query("SELECT count(*)::int AS n FROM rpm_workspace_announcement_recipients WHERE announcement_id=$1", [officialEvent])).rows[0].n, publications[0].recipient_count);
+
+    const claim = cookie => send(buyerPath + "claim", {method:"POST",cookie});
+    const results = await Promise.all([claim(tester.cookie),claim(tester.cookie),claim(tester.cookie)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200,204,204]);
+    const shown = results.find(r => r.status === 200).data;
+    assert.equal(shown.rpName,"Алекс Морган");
+    assert.equal(shown.reward.status,"verified");
+    const testerAgain = await login("release-tester", password, "customer");
+    assert.equal((await claim(testerAgain.cookie)).status,204);
+    assert.equal((await claim(newcomer.cookie)).data.reward,null);
+    assert.equal((await send(buyerPath + "reward", {cookie:newcomer.cookie})).status,204);
+    assert.equal((await send(buyerPath + "reward", {cookie:testerAgain.cookie})).data.reward.reward_id,shown.reward.reward_id);
+    assert.equal((await send(ownerPath + "/reward/" + shown.reward.reward_id, {cookie:newcomer.cookie})).status,403);
+    assert.equal((await send(ownerPath + "/reward/" + shown.reward.reward_id, {cookie:owner.cookie})).data.status,"verified");
+    assert.equal((await send("/api/owner/public-release", {cookie:customerAgain.cookie})).status,403);
+    assert.equal((await send("/api/owner/public-release", {cookie:owner.cookie,method:"PUT",body:{
+      discordUrl:"https://discord.com/invite/GHCx6uRtM",maintenanceService:"gemini",
+      maintenanceUntil:new Date(Date.now()+60000).toISOString()
+    }})).status,200);
+    assert.equal((await send("/api/public/community")).data.discordUrl,"https://discord.gg/GHCx6uRtM");
+    const publicStatus = await send("/api/public/status");
+    assert.equal(publicStatus.status,200);
+    assert.deepEqual(publicStatus.data.services.map(s => s.id),["web","database","gemini","laws","auth","support"]);
+    assert.equal(publicStatus.data.services.find(s => s.id === "gemini").state,"maintenance");
+
+    if (process.env.RPM_RELEASE_BROWSER_MATRIX) {
+      const { chromium, firefox } = await import(new URL("playwright-core/index.mjs", testTools));
+      const { mkdir } = await import("node:fs/promises");
+      const artifacts = process.env.RPM_RELEASE_BROWSER_MATRIX;
+      await mkdir(artifacts, {recursive:true});
+      const engines = [
+        ["chrome",chromium,"C:/Program Files/Google/Chrome/Application/chrome.exe"],
+        ["edge",chromium,"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"],
+        ["firefox",firefox,firefox.executablePath()]
+      ];
+      for (const [name,engine,exe] of engines) {
+        if (!await access(exe).then(() => true, () => false)) { t.diagnostic(name + " inaccessible"); continue; }
+        const browser = await engine.launch({executablePath:exe,headless:true});
+        try {
+          const context = await browser.newContext({acceptDownloads:true});
+          const page = await context.newPage();
+          for (const [width,height] of [[1920,1080],[1366,768],[1280,720],[768,1024],[390,844]]) {
+            await page.setViewportSize({width,height});
+            for (const route of ["/","/help","/status","/support","/contacts","/updates","/developer","/privacy","/terms","/agreement","/subscription","/app/"]) {
+              assert.equal((await page.goto(origin+route)).status(),200,name+route);
+              assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),name+route+" "+width);
+              if (route === "/") {
+                assert.equal(await page.locator(".hero-shot img").evaluate(img => img.complete && img.naturalWidth > 0),true);
+                if (name === "edge" && [1920,390].includes(width)) {
+                  await page.screenshot({path:artifacts+"/home-"+width+".png",fullPage:true});
+                }
+              }
+            }
+          }
+          await context.addCookies(testerAgain.cookie.split("; ").map(part => {
+            const i = part.indexOf("=");
+            return {name:part.slice(0,i),value:part.slice(i+1),url:origin};
+          }));
+          await page.goto(origin+"/app/account.html#releaseRewards", {waitUntil:"domcontentloaded"});
+          await page.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
+          assert.equal(await page.locator("dialog[open]").count(),0);
+          await page.getByRole("button",{name:"Посмотреть поздравление"}).click();
+          await page.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
+          assert.equal(await page.locator(".release-confetti").count(),0);
+          const downloading = page.waitForEvent("download");
+          await page.getByRole("button",{name:"Сохранить поздравление"}).click();
+          const saved = await downloading;
+          assert.equal(saved.suggestedFilename(),"rpm-release-0.12.0.png");
+          if (name === "edge") {
+            await saved.saveAs(artifacts+"/beta-tester-demo.png");
+            await page.screenshot({path:artifacts+"/celebration-mobile.png"});
+          }
+          await page.keyboard.press("Escape");
+          await query("DELETE FROM rpm_release_views WHERE event_id=$1 AND user_id=(SELECT id FROM rpm_users WHERE username='release-tester')", [officialEvent]);
+          await page.setViewportSize({width:1366,height:768});
+          await page.emulateMedia({reducedMotion:name === "firefox" ? "reduce" : "no-preference"});
+          await page.reload({waitUntil:"domcontentloaded"});
+          await page.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
+          assert.equal(await page.locator(".release-confetti").count(),name === "firefox" ? 0 : 1);
+          if (name === "edge") {
+            await page.waitForTimeout(500);
+            await page.screenshot({path:artifacts+"/celebration-desktop.png"});
+          }
+          if (name === "chrome") await page.locator(".release-confetti").waitFor({state:"detached",timeout:6500});
+          await page.reload({waitUntil:"domcontentloaded"});
+          await page.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
+          assert.equal(await page.locator("dialog[open]").count(),0);
+        } finally { await browser.close(); }
+      }
+    }
+    const saved = await send(ownerPath, {cookie:owner.cookie});
+    assert.ok(saved.data.event.eligible >= 1);
+    assert.ok(saved.data.event.shown >= 2);
+    assert.equal((await send(ownerPath, {cookie:owner.cookie,method:"PUT",body:{...settings,enabled:false}})).status,204);
+    assert.equal((await claim(testerAgain.cookie)).status,204);
+  });
+
 });

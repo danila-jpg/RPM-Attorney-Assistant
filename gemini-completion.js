@@ -9,7 +9,7 @@ export function canUseGeminiFallback(status) {
 }
 
 export function configureGemini(client, configuration) {
-  routing.set(client, configuration);
+  routing.set(client, { ...configuration, unavailableFallbacks: new Map() });
 }
 
 export function geminiFailure(error) {
@@ -39,6 +39,7 @@ export async function completeGemini(client, payload, { retryConnection = false,
   const started = performance.now();
   let model = primary;
   let switched = false;
+  let primaryFailure;
   let success = false;
   let status;
   try {
@@ -56,8 +57,14 @@ export async function completeGemini(client, payload, { retryConnection = false,
         if (signal.aborted) signal.throwIfAborted();
         const connectionFailed = retryConnection && ["APIConnectionError", "APIConnectionTimeoutError"]
           .includes(error.constructor?.name);
+        if (switched && error.status === 404) {
+          config.unavailableFallbacks.set(model, Date.now() + 300_000);
+          throw primaryFailure;
+        }
         if (fallback && !switched && fallback !== primary &&
+            Date.now() >= (config.unavailableFallbacks.get(fallback) || 0) &&
             (canUseGeminiFallback(error.status) || connectionFailed)) {
+          primaryFailure = error;
           model = fallback;
           switched = true;
           continue;

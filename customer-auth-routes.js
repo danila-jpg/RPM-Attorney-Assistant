@@ -21,6 +21,8 @@ export async function destroyLoginSession(req, res, { clearDevice = true } = {})
   if (clearDevice) res.clearCookie("rpm.device", options);
 }
 
+import { registerReleaseCelebration } from "./release-celebration.js";
+
 export default function registerCustomerAuth(app, pool) {
   const hashInvite = (code) =>
     createHash("sha256").update(code).digest("hex");
@@ -480,7 +482,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
     }
 
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       const result = await pool.query(
         `SELECT id, device_name, created_at, last_seen_at,
                 (device_token_hash = ANY($2::text[])) AS current_device
@@ -516,7 +518,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
     }
 
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       const result = await pool.query(
         `UPDATE rpm_devices
          SET revoked_at = NOW()
@@ -546,7 +548,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
     }
 
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       const result = await pool.query(
         `SELECT u.id, u.username, u.rp_nickname, u.role,
                 COALESCE(u.display_name, u.rp_nickname) AS display_name,
@@ -597,7 +599,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
     }
 
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
     } catch (error) {
       console.error("Customer renewal device check error:", error);
       return res.status(500).json({
@@ -686,7 +688,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       client?.release();
     }
   });
-  const checkCustomerDevice = async (req, res) => {
+  const checkCustomerDevice = async (req, res, allowExpired = false) => {
     const userId = req.session?.userId;
     const deviceId = req.session?.deviceId;
 
@@ -726,14 +728,10 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
          AND u.id = d.user_id
          AND u.status = 'active'
        AND u.role = 'customer'
-       AND EXISTS (
-         SELECT 1
-         FROM rpm_licenses l
-         WHERE l.user_id = u.id
-           AND l.status = 'active'
-           AND l.expires_at > NOW()
-       )
-       RETURNING d.id`,
+       RETURNING d.id, EXISTS (
+         SELECT 1 FROM rpm_licenses l WHERE l.user_id=u.id
+           AND l.status='active' AND l.starts_at<=now() AND l.expires_at>now()
+       ) AS has_access`,
       [deviceId, userId, tokenHashes]
     );
 
@@ -756,12 +754,18 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
       return false;
     }
 
+    if (!allowExpired && !result.rows[0].has_access) {
+      res.status(403).json({ error: "Для этого действия нужна активная подписка." });
+      return false;
+    }
     return true;
   };
 
+  registerReleaseCelebration(app, pool, (req, res) => checkCustomerDevice(req, res, true));
+
   app.get("/api/customer/profile", async (req, res) => {
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       const result = await pool.query(
         `SELECT id, username, rp_nickname, COALESCE(display_name,rp_nickname) AS display_name,
                 avatar_data, COALESCE(theme,'quantum-purple') AS theme, appearance_preferences AS preferences,
@@ -778,7 +782,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
 
   app.patch("/api/customer/profile", async (req, res) => {
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       await saveAppearance(pool, req.session.userId, req.body, res);
     } catch (error) {
       console.error("Customer appearance update error:", error.code || error.name);
@@ -788,7 +792,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
 
   app.put("/api/customer/profile", async (req, res) => {
     try {
-      if (!(await checkCustomerDevice(req, res))) return;
+      if (!(await checkCustomerDevice(req, res, true))) return;
       const username = String(req.body?.username || "").trim().toLowerCase();
       const displayName = String(req.body?.display_name || "").trim();
       const rpNickname = String(req.body?.rp_nickname || "").trim();
@@ -1136,7 +1140,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
   });
 
   const checkSupportAccess = async (req, res) => {
-    if (!(await checkCustomerDevice(req, res))) {
+    if (!(await checkCustomerDevice(req, res, true))) {
       return false;
     }
     if (!req.session?.userId) {

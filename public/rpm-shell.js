@@ -79,6 +79,7 @@ if (sidebar) {
     drawer(false, true);
     document.getElementById("liveOpen").click();
   });
+  let previousRoute;
   window.addEventListener("rpm-route", ({ detail }) => {
     const nav = document.getElementById("mainNavigation");
     const selected = detail.tab === "charters"
@@ -87,6 +88,9 @@ if (sidebar) {
     nav.querySelectorAll("[aria-current]").forEach(item => item.removeAttribute("aria-current"));
     selected?.setAttribute("aria-current", "page");
     document.getElementById("workspaceTitle").textContent = selected?.getAttribute("aria-label") || "Рабочее пространство";
+    const changed = previousRoute && previousRoute !== detail.url.href;
+    previousRoute = detail.url.href;
+    if (!changed) return;
     const wasOpen = body.classList.contains("rpm-drawer");
     drawer(false);
     if (wasOpen) document.getElementById("rpmContent").focus();

@@ -2,7 +2,7 @@
 const accountSections = new Map([
   ["overview", "overview"], ["profileForm", "profilePanel"], ["appearanceSettings", "appearancePanel"],
   ["accountLicense", "accountLicense"], ["renewalSection", "renewalSection"], ["casesSection", "casesSection"],
-  ["devices", "devicesPanel"], ["passwordForm", "securityPanel"], ["supportSection", "supportSection"]
+  ["releaseRewards", "releaseRewards"], ["devices", "devicesPanel"], ["passwordForm", "securityPanel"], ["supportSection", "supportSection"]
 ]);
 function showAccountSection() {
   const requested = location.hash.slice(1);
