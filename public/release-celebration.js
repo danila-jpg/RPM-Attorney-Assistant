@@ -39,7 +39,7 @@ function discord() {
 }
 
 function confetti(dialog, seconds) {
-  if (!seconds || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!seconds || document.documentElement.dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const canvas = element("canvas", "", "release-confetti");
   canvas.setAttribute("aria-hidden", "true");
   dialog.append(canvas);
@@ -127,6 +127,7 @@ export function showCelebration(data, animate = false) {
   brand.append(logo, element("span", formatDate(event.release_at) + " · v" + event.version));
   const close = button("Закрыть", () => dialog.close());
   close.className = "release-close";
+  close.autofocus = true;
   shell.append(brand, close, element("h2", "Поздравляем, " + rpName + "!"),
     element("p", "RPM Attorney Assistant официально вышел в релиз!", "release-lead"));
   for (const text of (event.greeting || "Сегодня начинается новая глава истории нашего проекта.").split(/\n\s*\n/u)) {
@@ -153,8 +154,9 @@ export function showCelebration(data, animate = false) {
   actions.append(discord(), news, button("Сохранить поздравление", () => {
     saveCard(data).catch(error => { status.textContent = error.message; });
   }), button("Продолжить работу", () => dialog.close()));
-  shell.append(actions, status);
-  dialog.append(shell);
+  const footer = element("footer", "", "release-footer");
+  footer.append(actions, status);
+  dialog.append(shell, footer);
   dialog.addEventListener("close", () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
@@ -182,7 +184,7 @@ if (account) {
     const content = element("div");
     renderRich(content, data.rich_html);
     news.append(element("summary", data.title), content);
-    account.append(news);
+    (document.getElementById("overview") || account).append(news);
   }).catch(() => {});
 }
 

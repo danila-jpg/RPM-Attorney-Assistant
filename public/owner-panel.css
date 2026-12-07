@@ -43,3 +43,7 @@
 #normative-dialog::backdrop { background:#0008; }
 #normative-dialog pre { max-height:48vh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:.75rem; background:var(--surface-hover); border-radius:.6rem; }
 #normative-dialog textarea { width:100%; min-width:0; background:var(--input-bg); color:var(--text); }
+
+#releaseEvent .release-event-toggle { display: flex; align-items: center; gap: .55rem; }
+#releaseEvent [type="checkbox"] { width: auto; }
+#releaseRewardLookup { margin-top: 1.25rem; align-items: end; }

@@ -25,7 +25,7 @@
 .dialog{max-height:90dvh;overflow:auto}
 @media(max-width:420px){.bar-row{grid-template-columns:64px minmax(0,1fr) 85px}}
 .order-status{display:inline-block;padding:5px 9px;border-radius:20px;background:var(--surface-hover);font-size:0.75rem}
-#workspaceAnnouncements textarea, #governmentEditions textarea { width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: var(--control-padding); font: inherit; resize: vertical; }
+#workspaceAnnouncements textarea, #governmentEditions textarea, #releaseEvent textarea { width: 100%; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: var(--control-padding); font: inherit; resize: vertical; }
 #governmentEditionPreview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; }
 #governmentTrainingSettings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:.6rem; }
 #governmentTrainingSettings form { align-items:end; padding:.6rem; border:1px solid var(--border); border-radius:10px; }
@@ -39,9 +39,9 @@
 </head>
 <body data-panel-appearance><link rel="stylesheet" href="/password-visibility.css"><script defer src="/password-visibility.js"></script><div class="wrap">
 <header class="top"><div><div class="brand">RPM ATTORNEY ASSISTANT / OWNER</div><h1>Панель владельца</h1></div><div class="owner">QuantumMuse · Владелец</div></header>
-<div class="filters"><label>С даты<input id="dateFrom" type="date"></label><label>По дату<input id="dateTo" type="date"></label><button id="applyDates">Применить период</button><button class="secondary" id="exportCsv">Экспорт CSV</button><a href="/" style="color:var(--accent);align-self:center">← Панель помощника</a><a href="/admin#profile">Настройки оформления</a></div>
 <div class="owner-nav-tools"><button type="button" class="secondary" id="owner-menu-toggle" aria-controls="mainTabs" aria-expanded="true">☰ Разделы</button><button type="button" class="secondary" id="owner-search-open">Поиск раздела <kbd>Ctrl K</kbd></button></div>
 <nav id="mainTabs" aria-label="Управление RPM"></nav>
+<div class="filters"><label>С даты<input id="dateFrom" type="date"></label><label>По дату<input id="dateTo" type="date"></label><button id="applyDates">Применить период</button><button class="secondary" id="exportCsv">Экспорт CSV</button><a href="/" style="color:var(--accent);align-self:center">← Панель помощника</a><a href="/admin#profile">Настройки оформления</a></div>
 <dialog id="owner-search"><form method="dialog"><button class="secondary">Закрыть</button></form><label>Поиск в панели <input type="search"></label><div id="owner-search-results"></div></dialog>
 <section class="section" id="plansSection" hidden>
   <h2>Тарифы подписки</h2>
@@ -250,7 +250,7 @@
     <label>Дата и время релиза<input name="releaseAt" type="datetime-local" required></label>
     <label>Текст поздравления<textarea name="greeting" rows="5" maxlength="2000"></textarea></label>
     <label>Конфетти<select name="animation"><option value="0">Выключено</option><option value="4">4 секунды</option><option value="5">5 секунд</option><option value="6">6 секунд</option></select></label>
-    <label><input name="enabled" type="checkbox" disabled> Показывать событие</label>
+    <label class="release-event-toggle"><input name="enabled" type="checkbox" disabled> Показывать событие</label>
     <button>Сохранить настройки</button>
     <button type="button" class="secondary" id="releaseEventPreview">Предварительный просмотр</button>
   </form>

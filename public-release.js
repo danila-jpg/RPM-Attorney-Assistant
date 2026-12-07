@@ -63,8 +63,8 @@ export function registerReleaseRoutes(app, { pool, requireOwner, checkGemini, ch
       query("SELECT 1"),
       checkGemini(),
       checkLaws(),
-      query("SELECT 1 FROM rpm_users LIMIT 0"),
-      query("SELECT 1 FROM rpm_support_tickets LIMIT 0")
+      query("SELECT 1 FROM rpm_users CROSS JOIN rpm_devices CROSS JOIN rpm_sessions LIMIT 0"),
+      query("SELECT 1 FROM rpm_support_tickets CROSS JOIN rpm_support_messages LIMIT 0")
     ]);
     const [database, gemini, laws, auth, support] = checks.map((result, index) => {
       if (index === 1) return aiState[result.value?.state] || "unknown";

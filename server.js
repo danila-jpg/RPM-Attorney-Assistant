@@ -444,7 +444,7 @@ app.get("/admin-login", (req, res) => res.sendFile("admin-login.html", { root: p
 app.get("/admin-device-recovery", (req, res) => {
   res.set("Cache-Control", "no-store").sendFile("admin-device-recovery.html", { root: path.join(__dirname, "private") });
 });
-for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
+for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "account-help.js", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
   app.get(`/${name}`, (req, res) => res.sendFile(name, { root: path.join(__dirname, "public") }));
 }
 

@@ -81,7 +81,8 @@ query.addEventListener("submit", e => {
   run(async () => {
     const reward = await api("/reward/" + encodeURIComponent(query.elements.rewardId.value.trim()));
     status.textContent = "Награда подтверждена · v" + reward.version + " · " +
-      new Date(reward.eligible_since).toLocaleDateString("ru-RU");
+      new Date(reward.eligible_since).toLocaleDateString("ru-RU") +
+      (reward.rpName ? " · " + reward.rpName : "");
   });
 });
 run(load);

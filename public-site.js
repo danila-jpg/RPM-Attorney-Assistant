@@ -124,14 +124,14 @@ const landing = `
   <p><a href="#demo">Посмотреть интерфейс</a></p></div>
   <figure class="hero-shot"><img src="/help-images/analysis.png" fetchpriority="high" width="1036" height="971" alt="Поля формы анализа дела и выбор редакции правил"><figcaption>Форма анализа дела в рабочей панели</figcaption></figure>
 </section>
-<section id="tools"><h2>Инструменты рабочей панели</h2><div class="cards">
+<section id="tools"><h2>Инструменты рабочей панели</h2><div class="cards tools-list">
   ${tools.map(([name, text]) => `<article><h3>${name}</h3><p>${text}</p></article>`).join("")}
 </div></section>
 <section id="demo"><h2>Интерфейс RPM</h2><p>Скриншоты рабочего пространства с демонстрационными данными.</p><div class="demo">
   <figure><a href="/help-images/analysis.png"><img loading="lazy" src="/help-images/analysis.png" width="1036" height="971" alt="Форма структурированного анализа"></a><figcaption>Разбор дела и экспорт анализа</figcaption></figure>
   <div class="demo-stack">
-  <figure><a href="/help-images/laws.png"><img loading="lazy" decoding="async" src="/help-images/laws.png" alt="Нормативная база с выбором документа и поиском"></a><figcaption>Поиск в нормативной базе</figcaption></figure>
-  <figure><a href="/help-images/clients.png"><img loading="lazy" decoding="async" src="/help-images/clients.png" alt="Поиск и фильтрация клиентов в Legal CRM"></a><figcaption>Поиск и фильтры Legal CRM</figcaption></figure>
+  <figure><a href="/help-images/laws.png"><img loading="lazy" decoding="async" src="/help-images/laws.png" width="1036" height="360" alt="Нормативная база с выбором документа и поиском"></a><figcaption>Поиск в нормативной базе</figcaption></figure>
+  <figure><a href="/help-images/clients.png"><img loading="lazy" decoding="async" src="/help-images/clients.png" width="1036" height="450" alt="Поиск и фильтрация клиентов в Legal CRM"></a><figcaption>Поиск и фильтры Legal CRM</figcaption></figure>
   <figure><a href="/help-images/reference.png"><img loading="lazy" src="/help-images/reference.png" width="1036" height="258" alt="Поле вопроса и поиск по справочным материалам"></a><figcaption>Запрос по справочным материалам</figcaption></figure>
   </div>
 </div></section>

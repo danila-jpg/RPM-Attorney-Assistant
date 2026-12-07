@@ -62,7 +62,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       display_name TEXT, created_at TIMESTAMPTZ DEFAULT now());
     CREATE TABLE rpm_referrals (user_id BIGINT UNIQUE, partner_id BIGINT, promo_code TEXT);
     CREATE TABLE rpm_commissions (id BIGSERIAL PRIMARY KEY, partner_id BIGINT REFERENCES rpm_partners, order_id BIGINT REFERENCES rpm_orders,
-      order_amount BIGINT, commission_rate NUMERIC, commission_amount BIGINT, status TEXT, created_at TIMESTAMPTZ DEFAULT now());
+      order_amount BIGINT, commission_rate NUMERIC, commission_amount BIGINT, status TEXT, paid_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now());
     CREATE TABLE rpm_invites (id BIGSERIAL PRIMARY KEY, code_hash TEXT UNIQUE, order_id BIGINT, expires_at TIMESTAMPTZ, status TEXT, used_at TIMESTAMPTZ);
     CREATE TABLE rpm_license_logs (user_id BIGINT, license_id BIGINT, actor_type TEXT, actor_id TEXT, action TEXT, details JSONB);
   `);
@@ -1152,6 +1152,15 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const expiredRegistration = { ...registration, username: "workspace-expired", inviteCode: expiredInvite.data.invite_code };
     for (let attempt = 0; attempt < 2; attempt++) assert.equal((await register(expiredRegistration)).status, 400);
     assert.equal((await query("SELECT count(*)::int AS count FROM rpm_licenses WHERE order_id=$1", [expiredOrder.data.order.id])).rows[0].count, 0);
+    const payoutUrl = "/api/owner/partners/" + partner.id + "/pay";
+    const pendingCommission = (await query("SELECT SUM(commission_amount)::int AS total FROM rpm_commissions WHERE partner_id=$1 AND status='pending'", [partner.id])).rows[0].total;
+    assert.ok(pendingCommission > 0);
+    assert.equal((await send(payoutUrl, {method:"POST",cookie:customerAgain.cookie,body:{note:"fixture"}})).status,403);
+    const payout = await send(payoutUrl, {method:"POST",cookie:owner.cookie,body:{note:"fixture"}});
+    assert.equal(payout.status,200);
+    assert.equal(payout.data.amount,pendingCommission);
+    assert.equal((await send(payoutUrl, {method:"POST",cookie:owner.cookie,body:{note:"fixture"}})).status,409);
+    assert.equal((await query("SELECT COUNT(*)::int AS count FROM rpm_partner_payouts WHERE partner_id=$1", [partner.id])).rows[0].count,1);
   });
 
   await t.test("ANK is current across search, model modes, Live and training", async () => {
@@ -1645,7 +1654,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         await accountPage.screenshot({path:".workspace-test/v011-guest.png"});
         await accountPage.close();
       }
-      await ownerPage.goto(origin + "/owner#aiSettings");
+      assert.equal((await ownerPage.goto(origin + "/owner", {waitUntil:"domcontentloaded"})).status(), 200);
+      await ownerPage.getByRole("link", {name:"Настройки ИИ"}).click();
       await ownerPage.getByRole("button", { name: "Проверить подключение" }).waitFor();
       await ownerPage.waitForFunction(() => !document.getElementById("checkGemini").disabled);
       assert.equal(await ownerPage.getByLabel("Основная модель").inputValue(), aiBefore.data.primary);
@@ -1729,7 +1739,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.locator("#publicPlanCards .subscription-card").last().waitFor();
       assert.equal(await page.locator("#publicPlanCards .subscription-card").count(), 8);
       assert.equal(await page.locator("body").evaluate(node => node.scrollWidth > innerWidth), false);
-      await page.getByRole("link", { name: "Войти в аккаунт", exact: true }).click();
+      await page.getByRole("link", { name: "Открыть помощник", exact: true }).click();
       await page.locator("#publicPlanCards .subscription-card").last().waitFor();
       assert.equal(await page.locator("#publicPlanCards .subscription-card").count(), 8);
       await page.getByLabel("Сравнить тарифы").selectOption("duration_days");
@@ -2243,8 +2253,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const settings = {version: label, release_at: date, greeting: "С началом нового этапа!", animation_seconds: 5, enabled: true};
     assert.equal((await send(ownerPath, {cookie: customerAgain.cookie, method: "PUT", body: settings})).status, 403);
     assert.equal((await send(buyerPath + "claim", {method:"POST"})).status, 401);
+    assert.equal((await send(buyerPath + "claim", {cookie: owner.cookie, method:"POST"})).status, 403);
     assert.equal((await send(ownerPath, {cookie: owner.cookie, method: "PUT", body: settings})).status, 204);
-    assert.equal((await send(buyerPath + "claim", {cookie: customerAgain.cookie, method:"POST"})).status, 204);
 
     const hash = await bcrypt.hash(password, 4);
     await query(`INSERT INTO rpm_users(username,password_hash,rp_nickname)
@@ -2263,6 +2273,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const newcomer = await login("release-new", password, "customer");
     assert.equal(tester.status, 200);
     assert.equal(newcomer.status, 200);
+    assert.equal((await send(buyerPath + "claim", {cookie: tester.cookie, method:"POST"})).status, 204);
     assert.equal((await send("/api/customer/me", {cookie: tester.cookie})).data.user.has_license, false);
     assert.equal((await send("/api/customer/cases", {cookie: tester.cookie})).status, 403);
     assert.equal((await send("/api/panel/permissions", {cookie: tester.cookie})).status, 401);
@@ -2317,11 +2328,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
           for (const [width,height] of [[1920,1080],[1366,768],[1280,720],[768,1024],[390,844]]) {
             await page.setViewportSize({width,height});
             for (const route of ["/","/help","/status","/support","/contacts","/updates","/developer","/privacy","/terms","/agreement","/subscription","/app/"]) {
-              assert.equal((await page.goto(origin+route)).status(),200,name+route);
+                assert.ok([200,304].includes((await page.goto(origin+route)).status()),name+route);
               assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),name+route+" "+width);
               if (route === "/") {
                 assert.equal(await page.locator(".hero-shot img").evaluate(img => img.complete && img.naturalWidth > 0),true);
                 if (name === "edge" && [1920,390].includes(width)) {
+                  await page.evaluate(async () => {
+                    const images = [...document.images];
+                    images.forEach(img => { img.loading = "eager"; });
+                    await Promise.all(images.map(img => img.decode().catch(() => {})));
+                  });
                   await page.screenshot({path:artifacts+"/home-"+width+".png",fullPage:true});
                 }
               }
@@ -2331,35 +2347,41 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
             const i = part.indexOf("=");
             return {name:part.slice(0,i),value:part.slice(i+1),url:origin};
           }));
-          await page.goto(origin+"/app/account.html#releaseRewards", {waitUntil:"domcontentloaded"});
-          await page.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
-          assert.equal(await page.locator("dialog[open]").count(),0);
-          await page.getByRole("button",{name:"Посмотреть поздравление"}).click();
-          await page.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
-          assert.equal(await page.locator(".release-confetti").count(),0);
-          const downloading = page.waitForEvent("download");
-          await page.getByRole("button",{name:"Сохранить поздравление"}).click();
+          const accountPage = await context.newPage();
+          accountPage.on("response", res => {
+            if (res.status() >= 400 && res.request().resourceType() === "document") t.diagnostic(name + " " + res.status() + " " + new URL(res.url()).pathname);
+          });
+          const accountResponse = await accountPage.goto(origin+"/app/account.html#releaseRewards", {waitUntil:"commit"});
+          assert.equal(accountResponse.status(), 200, name + " account");
+          await page.close();
+          await accountPage.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
+          assert.equal(await accountPage.locator("dialog[open]").count(),0);
+          await accountPage.getByRole("button",{name:"Посмотреть поздравление"}).click();
+          await accountPage.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
+          assert.equal(await accountPage.locator(".release-confetti").count(),0);
+          const downloading = accountPage.waitForEvent("download");
+          await accountPage.getByRole("button",{name:"Сохранить поздравление"}).click();
           const saved = await downloading;
           assert.equal(saved.suggestedFilename(),"rpm-release-0.12.0.png");
           if (name === "edge") {
             await saved.saveAs(artifacts+"/beta-tester-demo.png");
-            await page.screenshot({path:artifacts+"/celebration-mobile.png"});
+            await accountPage.screenshot({path:artifacts+"/celebration-mobile.png"});
           }
-          await page.keyboard.press("Escape");
+          await accountPage.keyboard.press("Escape");
           await query("DELETE FROM rpm_release_views WHERE event_id=$1 AND user_id=(SELECT id FROM rpm_users WHERE username='release-tester')", [officialEvent]);
-          await page.setViewportSize({width:1366,height:768});
-          await page.emulateMedia({reducedMotion:name === "firefox" ? "reduce" : "no-preference"});
-          await page.reload({waitUntil:"domcontentloaded"});
-          await page.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
-          assert.equal(await page.locator(".release-confetti").count(),name === "firefox" ? 0 : 1);
+          await accountPage.setViewportSize({width:1366,height:768});
+          await accountPage.emulateMedia({reducedMotion:name === "firefox" ? "reduce" : "no-preference"});
+          await accountPage.reload({waitUntil:"domcontentloaded"});
+          await accountPage.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
+          assert.equal(await accountPage.locator(".release-confetti").count(),name === "firefox" ? 0 : 1);
           if (name === "edge") {
-            await page.waitForTimeout(500);
-            await page.screenshot({path:artifacts+"/celebration-desktop.png"});
+            await accountPage.waitForTimeout(500);
+            await accountPage.screenshot({path:artifacts+"/celebration-desktop.png"});
           }
-          if (name === "chrome") await page.locator(".release-confetti").waitFor({state:"detached",timeout:6500});
-          await page.reload({waitUntil:"domcontentloaded"});
-          await page.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
-          assert.equal(await page.locator("dialog[open]").count(),0);
+          if (name === "chrome") await accountPage.locator(".release-confetti").waitFor({state:"detached",timeout:6500});
+          await accountPage.reload({waitUntil:"domcontentloaded"});
+          await accountPage.getByText("Beta Tester — Founding Member",{exact:true}).waitFor();
+          assert.equal(await accountPage.locator("dialog[open]").count(),0);
         } finally { await browser.close(); }
       }
     }

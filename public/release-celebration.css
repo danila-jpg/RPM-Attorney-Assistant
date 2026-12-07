@@ -1,4 +1,4 @@
-.release-dialog {
+:root[data-palette] .release-dialog, .release-dialog {
   color: var(--text, #f8f2ff);
   background: var(--panel, #211533);
   border: 1px solid #cda45e;
@@ -7,11 +7,19 @@
   width: min(690px, calc(100% - 1.5rem));
   max-height: min(88dvh, 810px);
   box-shadow: 0 24px 100px #0b031d99;
-  overscroll-behavior: contain;
+  overflow: visible;
   z-index: 20;
 }
 .release-dialog::backdrop { background: #10071cc9; }
-.release-shell { padding: clamp(18px, 5vw, 40px); }
+.release-dialog[open] { display: flex; flex-direction: column; }
+.release-shell { padding: clamp(18px, 5vw, 40px); overflow: auto; overscroll-behavior: contain; }
+.release-footer { flex: 0 0 auto; padding: 12px clamp(18px, 5vw, 40px) 16px; border-top: 1px solid var(--border, #4a365e); }
+.release-footer p:empty { display: none; }
+.release-close { background: var(--surface-hover, #322344); color: inherit; }
+@media (max-width: 520px) {
+  .release-footer .release-actions { gap: .45rem .7rem; }
+  .release-footer :is(a, button, .discord-link) { font-size: .88rem; padding: .5rem .65rem; }
+}
 .release-shell h2 {
   font: 700 clamp(1.7rem, 5vw, 3rem)/1.06 Georgia, serif;
   margin: 22px 0 10px;
