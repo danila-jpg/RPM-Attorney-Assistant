@@ -4,6 +4,10 @@ import { APIConnectionTimeoutError, APIError } from "openai";
 const transientStatuses = [502, 503, 504];
 const routing = new WeakMap();
 
+export function canUseGeminiFallback(status) {
+  return transientStatuses.includes(status) || [404, 429].includes(status);
+}
+
 export function configureGemini(client, configuration) {
   routing.set(client, configuration);
 }
@@ -30,11 +34,13 @@ export function geminiFailure(error) {
 export async function completeGemini(client, payload, { retryConnection = false, ...options } = {}) {
   const signal = options.signal ?? AbortSignal.timeout(35_000);
   const config = routing.get(client);
+  const observation = config?.begin?.();
   const { primary, fallback } = config ? await config.read() : { primary: payload.model };
   const started = performance.now();
   let model = primary;
   let switched = false;
   let success = false;
+  let status;
   try {
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
@@ -43,25 +49,32 @@ export async function completeGemini(client, payload, { retryConnection = false,
           model === payload.model ? payload : { ...payload, model },
           { ...options, signal, maxRetries: 0 }
         );
-        success = true;
+        success = Boolean(result.choices?.[0]?.message?.content?.trim());
+        if (!success) status = 502;
         return result;
       } catch (error) {
         if (signal.aborted) signal.throwIfAborted();
         const connectionFailed = retryConnection && ["APIConnectionError", "APIConnectionTimeoutError"]
           .includes(error.constructor?.name);
-        if (attempt === 2 || (!transientStatuses.includes(error.status) && !connectionFailed)) throw error;
-        const retryAfter = Number(error.headers?.get?.("retry-after")) * 1000 || 0;
-        if (error.status === 503 && fallback && !switched && fallback !== primary) {
+        if (fallback && !switched && fallback !== primary &&
+            (canUseGeminiFallback(error.status) || connectionFailed)) {
           model = fallback;
           switched = true;
           continue;
         }
+        if (attempt === 2 || (!transientStatuses.includes(error.status) && !connectionFailed)) throw error;
+        const retryAfter = Number(error.headers?.get?.("retry-after")) * 1000 || 0;
         const backoff = Math.max(400 * 2 ** attempt, retryAfter);
         if (backoff > 4000) throw error;
         await delay(backoff, undefined, { signal });
       }
     }
+  } catch (error) {
+    if (error.name !== "AbortError") {
+      status = error.status || (error.name === "APIConnectionError" ? 502 : geminiFailure(error).status);
+    }
+    throw error;
   } finally {
-    config?.record({ success, switched, elapsed: Math.round(performance.now() - started) });
+    config?.record({ success, switched, status, observation, elapsed: Math.round(performance.now() - started) });
   }
 }

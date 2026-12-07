@@ -27,6 +27,7 @@ import { registerLiveAssistant } from "./live-assistant.js";
 import { registerHelp } from "./help-routes.js";
 import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement } from "./subscription-plans.js";
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
+import { referenceTerms } from "./reference-search.js";
 import { registerPublicSite, browserSecurity, sendProtectedPage } from "./public-site.js";
 import { requestLimit } from "./request-limits.js";
 import { deviceTokensFromRequest } from "./device-cookies.js";
@@ -457,7 +458,7 @@ function requireOwner(req, res, next) {
 }
 
 registerPlanManagement(app, pool, requireOwner);
-registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
+const geminiAvailability = registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
 
 app.get("/api/panel/permissions", (req, res) => {
   res.json({ success: true, isAdmin: req.isAdmin === true, isOwner: req.isOwner === true, isCustomer: req.isCustomer === true });
@@ -1898,6 +1899,7 @@ function extractArticles(documents) {
         chapter,
         section,
         sectionNumber: nextContext.sectionNumber || "",
+        exactText: [node.text, node.content, node.description, node.fullText].find(value => typeof value === "string"),
         revision: document.revision || null,
         number,
         title: ownTitle || "Без названия",
@@ -2062,7 +2064,9 @@ function findRelevantArticles(
 ) {
   const query = normalize(searchText || "");
 
-  const words = getWords(searchText || "");
+  const { words, groups } = options.reference
+    ? referenceTerms(query)
+    : { words: getWords(searchText || ""), groups: [] };
 
   const limit = Number(options.limit) > 0
       ? Math.min(Number(options.limit), 100)
@@ -2091,6 +2095,8 @@ function findRelevantArticles(
     const text = normalize(article.text);
     const penalty = normalize(article.penalty);
     const exceptions = normalize(article.exceptions);
+    const coverage = groups.filter(group => group.some(term =>
+      [title, chapter, section, text, document].some(field => field.includes(term)))).length;
 
     let score = 0;
 
@@ -2151,6 +2157,7 @@ function findRelevantArticles(
 
     return {
       article,
+      coverage,
       score
     };
   });
@@ -2158,6 +2165,7 @@ function findRelevantArticles(
   return ranked
       .filter(item => item.score > 0)
       .sort((a, b) => {
+        if (a.coverage !== b.coverage) return b.coverage - a.coverage;
         if (b.score !== a.score) {
           return b.score - a.score;
         }
@@ -2252,10 +2260,11 @@ function prepareLawsForAI(articles) {
 app.get("/api/laws/search", async (req, res) => {
   try {
     const query = String(req.query.q || "").trim();
+    const reference = req.query.view === "reference";
 
-    if (!query) {
+    if (!query || query.length > 2000) {
       return res.status(400).json({
-        error: "Укажи поисковый запрос."
+        error: "Введите поисковый запрос длиной до 2000 символов."
       });
     }
 
@@ -2267,8 +2276,20 @@ app.get("/api/laws/search", async (req, res) => {
     const results = findRelevantArticles(
         allArticles,
         query,
-        { limit: 40 }
+        { limit: reference ? 8 : 40, reference }
     );
+    if (reference && exact.status === "confirmed") {
+      const article = allArticles.find(item => item.reference === exact.matches[0].reference);
+      if (article) {
+        const index = results.indexOf(article);
+        if (index >= 0) results.splice(index, 1);
+        results.unshift(article);
+        results.length = Math.min(results.length, 8);
+      }
+    }
+    const editions = new Map(reference ? documents
+      .filter(doc => results.some(article => article.documentId === doc.id))
+      .map(doc => [doc.id, revisionInfo(doc)]) : []);
 
     res.json({
       query,
@@ -2289,7 +2310,12 @@ app.get("/api/laws/search", async (req, res) => {
         number: article.number,
         title: article.title,
         reference: article.reference,
-        text: article.text,
+        text: reference ? article.exactText ?? article.text : article.text,
+        ...(reference ? {
+          edition: editions.get(article.documentId),
+          href: "/charters?doc=" + encodeURIComponent(article.documentId) +
+            (article.anchor ? "#" + encodeURIComponent(article.anchor) : "")
+        } : {}),
         penalty: article.penalty,
         exceptions: article.exceptions
       }))
@@ -3059,7 +3085,7 @@ app.post("/api/attorney-assist", requestLimit(pool, "assistant:analyze", 20, 60_
     const relevantArticles = findRelevantArticles(
         allArticles,
         searchText,
-        { limit: 40 }
+        { limit: 40, reference: mode === "reference" }
     );
     const explicitNorm = resolveNorm(documents, searchText);
     if (explicitNorm.status === "confirmed") {
@@ -3617,6 +3643,11 @@ app.post("/api/admin/support/tickets/:id/status", async (req, res) => {
     res.status(500).json({ error: "Не удалось изменить статус." });
   }
 });
+app.get("/api/ai/availability", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(await geminiAvailability.check());
+});
+
 app.get("/api/health", async (req, res) => {
   try {
     const laws = await loadLaws();

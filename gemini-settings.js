@@ -1,4 +1,5 @@
-import { configureGemini, geminiFailure } from "./gemini-completion.js";
+import { configureGemini } from "./gemini-completion.js";
+import { createGeminiAvailability, probeGeminiModel } from "./gemini-availability.js";
 import { requestLimit } from "./request-limits.js";
 
 const standard = "gemini-3.1-flash-lite";
@@ -15,16 +16,20 @@ export function registerGeminiSettings(app, { pool, client, model, requireOwner 
   async function load() {
     return (await pool.query("SELECT * FROM rpm_gemini_settings WHERE singleton")).rows[0];
   }
+  async function read() {
+    try {
+      return settings(await load());
+    } catch (error) {
+      console.error("Gemini settings read failed", error.code || error.name);
+      return defaults;
+    }
+  }
+  const availability = createGeminiAvailability(client, read);
   if (client) configureGemini(client, {
-    async read() {
-      try {
-        return settings(await load());
-      } catch (error) {
-        console.error("Gemini settings read failed", error.code || error.name);
-        return defaults;
-      }
-    },
-    record({ success, switched, elapsed }) {
+    read,
+    begin: availability.begin,
+    record({ success, switched, elapsed, status, observation }) {
+      availability.observe({ success, switched, status, observation });
       void pool.query(`UPDATE rpm_gemini_settings SET successes=successes+$1, failures=failures+$2,
         switches=switches+$3, total_ms=total_ms+$4 WHERE singleton`,
         [Number(success), Number(!success), Number(switched), elapsed])
@@ -69,31 +74,19 @@ export function registerGeminiSettings(app, { pool, client, model, requireOwner 
     }
     await pool.query(`UPDATE rpm_gemini_settings SET primary_model=$1, fallback_model=$2, last_check=NULL
       WHERE singleton`, [primary, fallback]);
+    availability.reset();
     res.json({ primary, fallback });
   }));
   app.post(endpoint + "/check", requireOwner, jsonRequest,
     requestLimit(pool, "owner:gemini-check", 4, 60_000), route(async (_req, res) => {
       if (!client) return res.status(503).json({ error: "Gemini не настроен на сервере." });
       const { primary, fallback } = settings(await load());
-      const signal = AbortSignal.timeout(12_000);
-      const models = await Promise.all([primary, fallback].filter(Boolean).map(async model => {
-        const start = performance.now();
-        let status;
-        try {
-          const result = await client.chat.completions.create({
-            model, max_tokens: 64, response_format: { type: "json_object" },
-            messages: [{ role: "user", content: 'Reply with a JSON object {"ok":true}.' }]
-          }, { signal, maxRetries: 0 });
-          status = JSON.parse(result.choices?.[0]?.message?.content || "{}").ok === true ? 200 : 502;
-        } catch (error) {
-          status = signal.aborted ? 504 : error.status || (error instanceof SyntaxError ? 502 : geminiFailure(error).status);
-        }
-        return { model, status, elapsedMs: Math.round(performance.now() - start) };
-      }));
+      const models = await Promise.all([primary, fallback].filter(Boolean).map(model => probeGeminiModel(client, model)));
       const lastCheck = { at: new Date().toISOString(), models };
       await pool.query(`UPDATE rpm_gemini_settings SET last_check=$1 WHERE singleton
         AND COALESCE(primary_model,$4)=$2 AND COALESCE(fallback_model,'')=$3`,
         [JSON.stringify(lastCheck), primary, fallback, model]);
       res.json({ lastCheck });
     }));
+  return availability;
 }

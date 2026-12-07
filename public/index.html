@@ -791,7 +791,10 @@
     <button type="button" class="secondary" id="liveOpen" aria-keyshortcuts="Control+Shift+L" aria-haspopup="dialog" aria-controls="liveDialog">Live Assistant</button>
     <button type="button" class="rpm-command" id="workspaceSearch" aria-label="Глобальный поиск" aria-keyshortcuts="Control+K Meta+K"><span data-icon="search"></span><span class="rpm-action-label">Поиск</span><kbd>Ctrl K</kbd></button>
     <button type="button" class="rpm-icon-button" id="workspaceNotifications" aria-label="Уведомления" title="Уведомления" data-icon="bell"></button>
-    <div class="status rpm-ai" id="systemStatus" role="status">Проверка сервера...</div>
+    <div class="status rpm-ai" id="systemStatus" role="status" data-state="unchecked">
+      <span id="aiStatusLabel">ИИ не проверен</span>
+      <time id="aiLastSuccess" hidden><span id="aiLastSuccessFull"></span><span id="aiLastSuccessShort" aria-hidden="true"></span></time>
+    </div>
     <details class="rpm-profile" id="panelProfile" hidden>
       <summary class="panel-profile" aria-label="Меню профиля"><span class="rpm-avatar" data-icon="user"><img id="panelAvatar" alt="" hidden></span><span id="panelDisplayName">Профиль</span></summary>
       <div class="rpm-profile-menu">
@@ -1207,10 +1210,15 @@
     <div id="referenceGovernmentResources" class="gov-toolbar" aria-label="Внешние юридические ресурсы"></div>
 
     <div class="panel">
+      <label for="referenceMode">Режим справочника</label>
+      <select id="referenceMode">
+        <option value="search">Поиск по законодательству (без ИИ)</option>
+        <option value="analysis">Анализ вопроса (с ИИ)</option>
+      </select>
       <label for="referenceQuestion">Ваш вопрос</label>
-      <textarea id="referenceQuestion" placeholder="Например: Какие основания предусмотрены для задержания?"></textarea>
-      <button class="primary" data-workspace-action="click:reference">Найти информацию</button>
-      <div id="referenceResult" class="result hidden"></div>
+      <textarea id="referenceQuestion" maxlength="2000" placeholder="Например: Какие основания предусмотрены для задержания?"></textarea>
+      <button id="referenceSubmit" class="primary" data-workspace-action="click:reference">Найти информацию</button>
+      <div id="referenceResult" class="result hidden" aria-live="polite"></div>
     </div>
   </section>
 
@@ -1765,7 +1773,7 @@
     const data=await response.json().catch(()=>({}));
 
     if(!response.ok){
-      throw new Error(data.error||data.message||"Ошибка сервера: "+response.status);
+      throw Object.assign(new Error(data.error||data.message||"Ошибка сервера: "+response.status), {status:response.status});
     }
 
     return data;
@@ -2543,27 +2551,77 @@
     };
   }
 
+  async function runReference(){
+    const description=$("referenceQuestion").value.trim();
+    if(!description) return toast("Введите вопрос.");
+    const button=$("referenceSubmit");
+    const mode=$("referenceMode");
+    if(button.disabled) return;
+    button.disabled=mode.disabled=true;
+    let notice="";
+    try {
+      if(mode.value==="analysis"){
+        showResult("referenceResult","ИИ анализирует материалы...");
+        try {
+          const data=await api("/api/attorney-assist",{
+            method:"POST",body:JSON.stringify({
+              mode:"reference",caseData:{description},revisionId:$("analysisRevision").value || undefined
+            })
+          });
+          showResult("referenceResult",data.answer);
+          if(data.sourceEdition){
+            $("referenceResult").prepend(makeElement("p","status",
+              "Источник: "+data.sourceEdition.name+", редакция "+(data.sourceEdition.revision || data.sourceEdition.id)));
+          }
+          renderAuditInfo($("referenceResult"),data);
+          return;
+        } catch(error) {
+          if(error.status && error.status < 500 && error.status !== 429) throw error;
+          notice="Анализ с ИИ недоступен. Ниже приведены результаты поиска по законодательству.";
+        } finally {
+          void checkHealth();
+        }
+      }
+      showResult("referenceResult","Поиск по законодательству...");
+      const {results}=await api("/api/laws/search?view=reference&q="+encodeURIComponent(description));
+      const target=$("referenceResult");
+      target.replaceChildren();
+      if(notice) target.append(makeElement("p","status",notice));
+      if(!results.length) target.append(makeElement("p","","Подходящие нормы не найдены."));
+      for(const entry of results){
+        const article=makeElement("article","reference-norm");
+        const edition=entry.edition;
+        const revision=edition?.revision || edition?.effectiveFrom ||
+          (edition?.checksum ? "в базе · SHA-256 "+edition.checksum.slice(0,12) : "не указана");
+        article.append(
+          makeElement("h3","",entry.reference),
+          makeElement("p","status","Редакция: "+revision),
+          makeElement("p","",entry.title),
+          makeElement("blockquote","reference-norm-text",entry.text)
+        );
+        const link=makeElement("a","","Открыть документ");
+        link.href=entry.href;
+        article.append(link);
+        target.append(article);
+      }
+    } catch(error) {
+      showResult("referenceResult","Ошибка: "+error.message);
+    } finally {
+      button.disabled=mode.disabled=false;
+    }
+  }
+
   async function runAI(mode){
     const targets={
       analyze:"analysisResult",
       evaluate_answer:"evaluationResult",
-      followup:"followupResult",
-      reference:"referenceResult"
+      followup:"followupResult"
     };
 
     const target=targets[mode];
     if(!target)return;
 
     const caseData=getCaseData();
-
-    if(mode==="reference"){
-      caseData.description=$("referenceQuestion").value.trim();
-
-      if(!caseData.description){
-        toast("Напиши вопрос.");
-        return;
-      }
-    }
 
     if(mode==="analyze"||mode==="followup"){
       if(!caseData.description){
@@ -4871,18 +4929,31 @@
   /* СЕРВЕР */
 
   async function checkHealth(){
+    const indicator=$("systemStatus");
+    const label=$("aiStatusLabel");
+    const time=$("aiLastSuccess");
     try{
-      const data=await api("/api/health");
-
-      $("systemStatus").textContent=data.aiConfigured ? "ИИ доступен" : "ИИ не настроен";
-      $("systemStatus").dataset.state=data.aiConfigured ? "ready" : "unconfigured";
-      $("systemStatus").title=$("systemStatus").textContent;
-
-    }catch(error){
-      $("systemStatus").textContent="Сервер недоступен";
-      $("systemStatus").dataset.state="offline";
-      $("systemStatus").title=$("systemStatus").textContent;
+      const {state,lastSuccessAt}=await api("/api/ai/availability");
+      const labels={
+        unchecked:"ИИ не проверен",ready:"ИИ работает",unstable:"ИИ нестабилен",
+        fallback:"Резервная модель ИИ",offline:"ИИ недоступен"
+      };
+      label.textContent=labels[state] || labels.unchecked;
+      indicator.dataset.state=state;
+      if(lastSuccessAt){
+        const date=new Date(lastSuccessAt);
+        time.dateTime=lastSuccessAt;
+        $("aiLastSuccessFull").textContent=date.toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+        $("aiLastSuccessShort").textContent=date.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
+        time.title="Последняя успешная проверка: "+date.toLocaleString("ru-RU");
+        time.setAttribute("aria-label",time.title);
+        time.hidden=false;
+      }
+    }catch{
+      label.textContent="Статус ИИ неизвестен";
+      indicator.dataset.state="unchecked";
     }
+    indicator.title=[label.textContent,time.title].filter(Boolean).join(" · ");
   }
 
   function showPanelProfile(profile) {
@@ -4988,7 +5059,7 @@
     ["click:export-police", exportPoliceCheckPDF],
     ["click:evaluate-police", evaluatePoliceAnswers],
     ["click:clear-police", clearPoliceAnswers],
-    ["click:reference", () => runAI('reference')],
+    ["click:reference", runReference],
     ["click:load-cases", loadCases],
     ["click:export-cases-backup", exportCasesBackup],
     ["click:choose-backup", () => $('casesBackupFile').click()],
@@ -5070,8 +5141,11 @@
     renderPoliceQuestions();
     renderGlossary();
 
+    void checkHealth();
+    setInterval(() => {
+      if (!document.hidden) void checkHealth();
+    }, 60_000);
     await Promise.allSettled([
-      checkHealth(),
       loadLaws(),
       loadCases()
     ]);

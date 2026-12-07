@@ -26,7 +26,7 @@ test("503 uses the reserve within the same deadline and the next request starts 
     attempts.push(payload.model);
     assert.equal(options.signal, signal);
     if (attempts.length === 1) throw Object.assign(new Error("unavailable"), { status: 503 });
-    return {};
+    return { choices: [{ message: { content: "ok" } }] };
   }}}};
   configureGemini(client, {
     read: async () => ({ primary: "primary", fallback: "reserve" }),
@@ -36,7 +36,7 @@ test("503 uses the reserve within the same deadline and the next request starts 
   await completeGemini(client, { model: "original" }, { signal });
   assert.deepEqual(attempts, ["primary", "reserve", "primary"]);
   assert.deepEqual(metrics.map(({ success, switched }) => [success, switched]), [[true, true], [true, false]]);
-  for (const status of [400, 401, 403, 429]) {
+  for (const status of [400, 401, 403]) {
     client.chat.completions.create = async payload => {
       assert.equal(payload.model, "primary");
       throw Object.assign(new Error("rejected"), { status });

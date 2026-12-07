@@ -100,8 +100,11 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   let modelContext = "";
   const transcript = "CPD, FBI, ФИБ, ЕПК, УК, АК. Alex_Vail назвал статью 12.3.";
   let audioCalls = 0;
+  let probeStatus = 200;
+  let geminiCalls = 0;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (!String(url).startsWith("https://generativelanguage.googleapis.com/")) return realFetch(url, options);
+    geminiCalls++;
     const payload = JSON.parse(options.body);
     if (String(url).endsWith("/models/gemini-3.5-flash-lite:generateContent")) {
       audioCalls++;
@@ -115,6 +118,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     }
     const { messages } = payload;
     if (messages[0].content === 'Reply with a JSON object {"ok":true}.') {
+      if (probeStatus !== 200) return Response.json({ error: { message: "Unavailable" } }, { status: probeStatus });
       return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
     }
     assert.ok(!messages[0].content.includes("fixture-case-marker"));
@@ -406,6 +410,29 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     [[aiModels.primary, 200], [aiModels.fallback, 200]]);
   assert.equal((await send(aiSettings, { method: "PUT", cookie: owner.cookie,
     body: { primary: aiBefore.data.primary, fallback: "" } })).status, 200);
+  await t.test("reference searches exact local norms during a Gemini outage", async () => {
+    probeStatus = 503;
+    const availability = await send("/api/ai/availability", { cookie: owner.cookie });
+    assert.equal(availability.status, 200);
+    assert.deepEqual(availability.data, { state: "offline", lastSuccessAt: null });
+    const calls = geminiCalls;
+    const laws = JSON.parse(await readFile(new URL("../laws.json", import.meta.url), "utf8"));
+    const source = laws.documents.find(doc => doc.id === "access_rules").sections
+      .find(section => section.title.startsWith("Глава III")).articles.find(article => article.number === "2");
+    for (const question of ["Могу ли я как адвокат находиться на парковке ЦПД?",
+      "Может ли защитник пользоваться стоянкой полицейского участка?"]) {
+      const { status, data } = await send("/api/laws/search?view=reference&q=" + encodeURIComponent(question), { cookie: owner.cookie });
+      assert.equal(status, 200);
+      const [norm] = data.results;
+      assert.equal(norm.documentId, "access_rules");
+      assert.match(norm.reference, /Глава III.*статья 2/u);
+      assert.equal(norm.text, source.text);
+      assert.match(norm.edition.checksum, /^[a-f0-9]{64}$/);
+      assert.equal(norm.href, "/charters?doc=access_rules");
+    }
+    assert.equal(geminiCalls, calls);
+    probeStatus = 200;
+  });
   const guest = await send("/api/guest-support",{method:"POST",body:{
     nickname:"Fixture Guest",category:"technical",subject:"Гостевое обращение",message:"Проверка гостевой переписки"
   }});
@@ -1371,6 +1398,20 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       const buyerPage = await buyerContext.newPage();
       const governmentErrors = [];
       buyerPage.on("pageerror", error => governmentErrors.push(error.message));
+      await buyerPage.goto(origin + "/?tab=reference");
+      await buyerPage.getByRole("heading", { name: "Справочник адвоката" }).waitFor();
+      await buyerPage.locator("#referenceQuestion").fill("Могу ли я как адвокат находиться на парковке ЦПД?");
+      await buyerPage.locator("#referenceSubmit").click();
+      const firstNorm = buyerPage.locator("#referenceResult .reference-norm").first();
+      await firstNorm.getByText(/Глава III.*статья 2/u).waitFor();
+      assert.equal(await firstNorm.getByRole("link").getAttribute("href"), "/charters?doc=access_rules");
+      const assistantUrl = "**/api/attorney-assist";
+      await buyerPage.route(assistantUrl, route => route.fulfill({ status: 503, json: { error: "Gemini недоступен" } }));
+      await buyerPage.locator("#referenceMode").selectOption("analysis");
+      await buyerPage.locator("#referenceSubmit").click();
+      await buyerPage.getByText("Анализ с ИИ недоступен. Ниже приведены результаты поиска по законодательству.").waitFor();
+      await firstNorm.getByText(/Адвокаты имеют право находиться/u).waitFor();
+      await buyerPage.unroute(assistantUrl);
       await buyerPage.goto(origin + "/app/account.html");
       for (const link of await buyerPage.locator('.account-nav a[href^="#"]').all()) {
         await link.click();
