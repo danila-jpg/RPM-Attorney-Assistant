@@ -66,7 +66,8 @@ async function sendWorkspace(req, res) {
     fs.readFile(path.join(__dirname, "private/legislative-editor.html"), "utf8")
   ]);
   const signIn = req.adminSessionVerified ? "/admin-login" : "/app/";
-  sendProtectedPage(res, shell.replace('class="rpm-shell"', 'class="rpm-shell" data-session-entry="' + signIn + '"')
+  const attributes = 'class="rpm-shell" data-session-entry="' + signIn + '"' + (req.isCustomer ? ' data-release-claim' : '');
+  sendProtectedPage(res, shell.replace('class="rpm-shell"', attributes)
     .replace("<!-- WORKSPACE_VIEWS -->", () => admin + library + training + studio));
 }
 
