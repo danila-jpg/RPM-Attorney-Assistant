@@ -2248,6 +2248,14 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   await t.test("official release awards, account isolation and a single broadcast", async () => {
     const ownerPath = "/api/owner/release-event";
     const buyerPath = "/api/customer/release-event/";
+    const ownerPage = await send("/owner", {cookie:owner.cookie});
+    assert.equal(ownerPage.status, 200);
+    for (const id of ["releaseEventPreview","releaseEventActivate","releaseEventDisable","releaseEventPublish"]) {
+      assert.match(ownerPage.data, new RegExp(`<button[^>]+id="${id}"`));
+    }
+    assert.match(ownerPage.data, /owner-release-event\.js\?rev=local/);
+    const ownerScript = await fetch(origin + "/owner-release-event.js?rev=local");
+    assert.equal(ownerScript.headers.get("cache-control"), "no-store");
     const label = "0.12.0";
     const date = new Date(Date.now() - 86400000).toISOString();
     const settings = {version: label, release_at: date, greeting: "С началом нового этапа!", animation_seconds: 5, enabled: true};
@@ -2280,6 +2288,32 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     await query("INSERT INTO rpm_workspace_announcements(id,title,body,rich_html,published_at) VALUES($1,'RPM v0.12.0','Fixture','<strong>Fixture</strong>',$2)", [deliveredAnnouncement,date]);
     await query("INSERT INTO rpm_workspace_announcement_recipients(announcement_id,user_id) SELECT $1,id FROM rpm_users WHERE username IN ('release-tester','release-new')", [deliveredAnnouncement]);
     assert.equal((await send(ownerPath, {cookie:owner.cookie})).data.event,null);
+    const prepare = await readFile(new URL("../migrations/029_prepare_official_release_event.sql", import.meta.url), "utf8");
+    await db.exec(prepare);
+    const prepared = (await send(ownerPath, {cookie:owner.cookie})).data;
+    assert.equal(prepared.event.enabled,false);
+    assert.equal(prepared.event.animation_seconds,5);
+    assert.equal(prepared.event.release_at,date);
+    assert.equal(prepared.notice.recipients,2);
+    if (process.env.RPM_RELEASE_BROWSER_MATRIX) {
+      const {chromium} = await import(new URL("playwright-core/index.mjs", testTools));
+      const browser = await chromium.launch({executablePath:"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"});
+      try {
+        const context = await browser.newContext();
+        await context.addCookies(owner.cookie.split("; ").map(part => {
+          const index = part.indexOf("=");
+          return {name:part.slice(0,index),value:part.slice(index+1),url:origin};
+        }));
+        const page = await context.newPage();
+        await page.goto(origin+"/owner#releaseEvent");
+        await page.getByText(/Уведомление отправлено · получателей 2/u).waitFor();
+        assert.equal(await page.getByRole("button",{name:"Активировать событие"}).isEnabled(),true);
+        assert.equal(await page.getByRole("button",{name:"Отправить уведомление"}).isDisabled(),true);
+        assert.equal(await page.locator('#releaseEventForm select[name="animation"]').inputValue(),"5");
+        await page.getByRole("button",{name:"Предварительный просмотр"}).click();
+        await page.getByRole("heading",{name:"Поздравляем, Алекс Морган!"}).waitFor();
+      } finally { await browser.close(); }
+    }
     assert.equal(await sendOfficialAnnouncement({query}),null);
     const activate = () => send(ownerPath + "/activate", {cookie:owner.cookie,method:"POST"});
     assert.equal((await send(ownerPath + "/activate", {cookie:newcomer.cookie,method:"POST"})).status,403);
@@ -2398,6 +2432,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.ok(saved.data.event.shown >= 2);
     assert.equal((await send(ownerPath + "/disable", {cookie:owner.cookie,method:"POST"})).status,204);
     assert.equal((await activate()).status,200);
+    await db.exec(prepare);
+    assert.equal((await send(ownerPath, {cookie:owner.cookie})).data.event.enabled,true);
     assert.equal((await send(buyerPath + "reward", {cookie:testerAgain.cookie})).data.reward.reward_id,shown.reward.reward_id);
     assert.equal((await claim(testerAgain.cookie)).status,204);
   });

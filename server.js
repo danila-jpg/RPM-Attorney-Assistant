@@ -445,6 +445,9 @@ app.get("/admin-login", (req, res) => res.sendFile("admin-login.html", { root: p
 app.get("/admin-device-recovery", (req, res) => {
   res.set("Cache-Control", "no-store").sendFile("admin-device-recovery.html", { root: path.join(__dirname, "private") });
 });
+app.get("/owner-release-event.js", (_req, res) => {
+  res.set("Cache-Control", "no-store").sendFile("owner-release-event.js", { root: path.join(__dirname, "public") });
+});
 for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "account-help.js", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
   app.get(`/${name}`, (req, res) => res.sendFile(name, { root: path.join(__dirname, "public") }));
 }
@@ -488,7 +491,9 @@ app.get("/api/panel/profile", async (req,res)=>{
 app.use("/api/admin", requireAdmin);
 
 app.get("/owner", requireOwner, async (req, res) => {
-  sendProtectedPage(res, await fs.readFile(path.join(__dirname, "private", "owner.html"), "utf8"));
+  const html = await fs.readFile(path.join(__dirname, "private", "owner.html"), "utf8");
+  const revision = encodeURIComponent(process.env.RENDER_GIT_COMMIT || "local");
+  sendProtectedPage(res, html.replace("OWNER_RELEASE_REVISION", revision));
 });
 
 async function writeOwnerAudit(req, action, entityType, entityId, details = {}) {

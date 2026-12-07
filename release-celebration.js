@@ -4,7 +4,7 @@ import { defaultDiscord } from "./public-release.js";
 export const officialEvent = "e8f801f3-6eb5-483c-a71b-e11230dbc3e0";
 export const deliveredAnnouncement = "f79251f9-16ac-468e-a398-6aaa6c760d0a";
 const version = "0.12.0";
-const greeting = "??????? ?????????? ????? ????? ??????? ?????? ???????.";
+const greeting = "Сегодня начинается новая глава истории нашего проекта.";
 const path = "/api/owner/release-event";
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu;
 const presentationFields = "id, version, release_at, greeting, animation_seconds";
@@ -141,7 +141,7 @@ export function registerReleaseEventOwner(app, pool) {
 
   app.post(path + "/activate", owner(async (_req, res) => {
     const event = await activateOfficialRelease(pool);
-    if (!event) return res.status(409).json({ error: "????????? ????????? ? ??????? ??????????? ???? ??????." });
+    if (!event) return res.status(409).json({ error: "Сохраните настройки и укажите наступившую дату релиза." });
     res.json(event);
   }));
 
@@ -200,7 +200,7 @@ export async function sendOfficialAnnouncement(pool) {
     RETURNING recipient_count
   ), news AS (
     INSERT INTO rpm_workspace_announcements(id,title,body,rich_html,metadata,draft,published_at)
-    SELECT $1,$3,$4,$5,'{"category":"?????","priority":"important","href":"/updates","audience":"buyers"}',false,now()
+    SELECT $1,$3,$4,$5,'{"category":"Релиз","priority":"important","href":"/updates","audience":"buyers"}',false,now()
     FROM claim RETURNING id,published_at
   ), delivery AS (
     INSERT INTO rpm_workspace_announcement_recipients(announcement_id,user_id)

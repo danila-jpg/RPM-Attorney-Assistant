@@ -35,7 +35,7 @@
 #workspaceAnnouncementPreview { margin-block-start: 1rem; }
 </style><link rel="stylesheet" href="/owner-panel.css"><link rel="stylesheet" href="/release-celebration.css">
 <link rel="stylesheet" href="/site/community.css">
-<script type="module" src="/owner-release-event.js"></script>
+<script type="module" src="/owner-release-event.js?rev=OWNER_RELEASE_REVISION"></script>
 </head>
 <body data-panel-appearance><link rel="stylesheet" href="/password-visibility.css"><script defer src="/password-visibility.js"></script><div class="wrap">
 <header class="top"><div><div class="brand">RPM ATTORNEY ASSISTANT / OWNER</div><h1>Панель владельца</h1></div><div class="owner">QuantumMuse · Владелец</div></header>
@@ -253,9 +253,11 @@
     <button>Сохранить настройки</button>
     <button type="button" class="secondary" id="releaseEventPreview">Предварительный просмотр</button>
   </form>
-  <p>Публикация активирует событие и один раз разошлёт уведомление всем покупателям.</p>
+  <p>Активация включает поздравление и выдаёт награды. Рассылка управляется отдельно.</p>
   <label>Проверенная ревизия Render<input id="releaseVerifiedRevision" autocomplete="off" spellcheck="false"></label>
-  <button type="button" id="releaseEventPublish" disabled>Опубликовать релиз</button>
+  <button type="button" id="releaseEventActivate" disabled>Активировать событие</button>
+  <button type="button" id="releaseEventDisable" disabled>Отключить событие</button>
+  <button type="button" id="releaseEventPublish" disabled>Отправить уведомление</button>
   <form class="form" id="releaseRewardLookup">
     <label>ID награды<input name="rewardId" maxlength="36" required></label>
     <button>Проверить награду</button>
