@@ -5,6 +5,8 @@ const form = document.getElementById("releaseEventForm");
 const status = document.getElementById("releaseEventStatus");
 const stats = document.getElementById("releaseEventStats");
 const publish = document.getElementById("releaseEventPublish");
+const activate = document.getElementById("releaseEventActivate");
+const disable = document.getElementById("releaseEventDisable");
 const query = document.getElementById("releaseRewardLookup");
 
 async function api(path = "", method = "GET", data) {
@@ -24,27 +26,31 @@ function read() {
     version: fields.version.value,
     release_at: new Date(fields.releaseAt.value).toISOString(),
     greeting: fields.greeting.value,
-    animation_seconds: Number(fields.animation.value),
-    enabled: fields.enabled.checked
+    animation_seconds: Number(fields.animation.value)
   };
 }
 
 async function load() {
-  const { event, version } = await api();
+  const { event, version, notice } = await api();
   const fields = form.elements;
   fields.version.value = event?.version || version;
-  const date = new Date(event?.release_at || Date.now());
+  const date = new Date(event?.release_at || notice?.published_at || Date.now());
   fields.releaseAt.value = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   fields.greeting.value = event?.greeting || "Сегодня начинается новая глава истории нашего проекта.";
   fields.animation.value = event?.animation_seconds ?? 5;
-  fields.enabled.checked = event?.enabled ?? false;
-  fields.enabled.disabled = !event?.published_at;
-  fields.version.readOnly = fields.releaseAt.readOnly = Boolean(event?.published_at);
-  publish.disabled = !event || Boolean(event.published_at);
-  stats.textContent = event ? [
-    "Право на Beta Tester: " + event.eligible, "Наград выдано: " + event.issued,
-    "Поздравление открыли: " + event.shown, event.published_at ? "Получателей уведомления: " + event.recipient_count : "Черновик"
-  ].join(" · ") : "Сохраните настройки, чтобы создать событие.";
+  fields.version.readOnly = true;
+  fields.releaseAt.readOnly = Boolean(event?.published_at || notice);
+  activate.disabled = Boolean(event?.enabled) || !(event || notice);
+  disable.disabled = !event?.enabled;
+  publish.disabled = Boolean(notice || event?.announcement_id) || !event;
+  stats.textContent = [
+    event?.enabled ? "??????? ???????" : event?.published_at ? "??????? ?????????" : "??????? ?????????",
+    event?.published_at && "?????? ????????? ? " + new Date(event.published_at).toLocaleString("ru-RU"),
+    "????? ?? Beta Tester ? " + (event?.published_at ? event.eligible : "????? ????????????? ??? ?????????"),
+    "?????? ?????? ? " + (event?.issued ?? 0),
+    "???????????? ??????? ? " + (event?.shown ?? 0),
+    notice ? "??????????? ?????????? ? ??????????? " + notice.recipients : "??????????? ??????? ????????"
+  ].filter(Boolean).join(" ? ");
 }
 
 async function run(action) {
@@ -66,12 +72,19 @@ document.getElementById("releaseEventPreview").addEventListener("click", () => {
     reward: { reward_id: "00000000-0000-0000-0000-000000000000" }
   }, true);
 });
+for (const [button, route, message] of [[activate, "/activate", "??????? ???????."], [disable, "/disable", "??????? ?????????."]]) {
+  button.addEventListener("click", () => run(async () => {
+    button.disabled = true;
+    try { await api(route, "POST"); status.textContent = message; }
+    finally { await load(); }
+  }));
+}
 publish.addEventListener("click", () => run(async () => {
   const revision = document.getElementById("releaseVerifiedRevision").value.trim();
   if (!/^[a-f\d]{40}$/u.test(revision)) throw new Error("Введите X-RPM-Revision из проверенного развёртывания.");
   publish.disabled = true;
   try {
-    const result = await api("/publish", "POST", { revision });
+    const result = await api("/send", "POST", { revision });
     status.textContent = "Событие опубликовано. Получателей: " + result.recipient_count;
     await load();
   } catch (error) { publish.disabled = false; throw error; }

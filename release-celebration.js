@@ -1,12 +1,14 @@
-import { readFileSync } from "node:fs";
 import { cleanAnnouncement } from "./rich-announcements.js";
 import { defaultDiscord } from "./public-release.js";
 
 export const officialEvent = "e8f801f3-6eb5-483c-a71b-e11230dbc3e0";
+export const deliveredAnnouncement = "f79251f9-16ac-468e-a398-6aaa6c760d0a";
+const version = "0.12.0";
+const greeting = "??????? ?????????? ????? ????? ??????? ?????? ???????.";
 const path = "/api/owner/release-event";
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/iu;
 const presentationFields = "id, version, release_at, greeting, animation_seconds";
-const fields = presentationFields + ", enabled, published_at, recipient_count";
+const fields = presentationFields + ", enabled, published_at, recipient_count, announcement_id";
 
 const noticeTitle = "RPM Attorney Assistant — официальный релиз!";
 const noticeBody = `## Уважаемые пользователи!
@@ -56,22 +58,12 @@ export function registerReleaseCelebration(app, pool, checkCustomerDevice) {
     return reward || null;
   }
 
-  async function issueReward(id, user) {
-    const { rows: [reward] } = await pool.query(`INSERT INTO rpm_release_rewards(event_id, user_id, eligible_since)
-      SELECT e.id, $2, min(o.confirmed_at)
-      FROM rpm_release_events e JOIN rpm_orders o ON o.user_id=$2
-      WHERE e.id=$1 AND o.status='confirmed' AND o.confirmed_at<e.release_at
-      GROUP BY e.id ON CONFLICT(event_id,user_id) DO NOTHING
-      RETURNING reward_id, eligible_since, 'verified' AS status`, [id, user.id]);
-    return reward || savedReward(id, user);
-  }
-
   app.post("/api/customer/release-event/claim", buyer(async (user, res) => {
     const { rows: [active] } = await pool.query(`SELECT ${presentationFields} FROM rpm_release_events e
       WHERE id=$1 AND enabled AND published_at IS NOT NULL AND release_at<=now()
         AND NOT EXISTS (SELECT 1 FROM rpm_release_views v WHERE v.event_id=e.id AND v.user_id=$2)`, [officialEvent, user.id]);
     if (!active) return res.sendStatus(204);
-    const reward = await issueReward(officialEvent, user);
+    const reward = await savedReward(officialEvent, user);
     const { rowCount } = await pool.query(`INSERT INTO rpm_release_views(event_id,user_id)
       SELECT id,$2 FROM rpm_release_events WHERE id=$1 AND enabled AND published_at IS NOT NULL
       ON CONFLICT DO NOTHING`, [officialEvent, user.id]);
@@ -90,15 +82,15 @@ export function registerReleaseCelebration(app, pool, checkCustomerDevice) {
   app.get("/api/customer/release-event/notice", buyer(async (user, res) => {
     const { rows: [notice] } = await pool.query(`SELECT a.title,a.rich_html,a.published_at
       FROM rpm_workspace_announcement_recipients r JOIN rpm_workspace_announcements a ON a.id=r.announcement_id
-      WHERE r.user_id=$1 AND a.id=$2 AND a.published_at<=now() AND NOT a.draft AND a.archived_at IS NULL`,
-    [user.id, officialEvent]);
+      WHERE r.user_id=$1 AND a.id=COALESCE((SELECT announcement_id FROM rpm_release_events WHERE id=$2),
+        (SELECT id FROM rpm_workspace_announcements WHERE id=$3),$2) AND a.published_at<=now() AND NOT a.draft AND a.archived_at IS NULL`,
+    [user.id, officialEvent, deliveredAnnouncement]);
     if (!notice) return res.sendStatus(204);
     res.json(notice);
   }));
 }
 
 export function registerReleaseEventOwner(app, pool) {
-  const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
   function owner(fn) {
     return async (req, res) => {
       res.set("Cache-Control", "no-store");
@@ -109,29 +101,31 @@ export function registerReleaseEventOwner(app, pool) {
 
   app.get(path, owner(async (_req, res) => {
     const { rows: [event] } = await pool.query(`SELECT ${fields},
-      (SELECT count(DISTINCT o.user_id)::int FROM rpm_orders o JOIN rpm_users u ON u.id=o.user_id
-        WHERE u.role='customer' AND o.status='confirmed' AND o.confirmed_at<e.release_at) AS eligible,
+      (SELECT count(*)::int FROM rpm_release_rewards WHERE event_id=e.id) AS eligible,
       (SELECT count(*)::int FROM rpm_release_rewards WHERE event_id=e.id) AS issued,
       (SELECT count(*)::int FROM rpm_release_views WHERE event_id=e.id) AS shown
       FROM rpm_release_events e WHERE e.id=$1`, [officialEvent]);
-    res.json({ event: event || null, version });
+    const { rows: [notice] } = await pool.query(`SELECT a.id,a.published_at,
+      (SELECT count(*)::int FROM rpm_workspace_announcement_recipients r WHERE r.announcement_id=a.id) AS recipients
+      FROM rpm_workspace_announcements a WHERE a.id IN ($1,$2) AND NOT a.draft AND a.published_at<=now()
+      ORDER BY (a.id=$2) DESC LIMIT 1`, [officialEvent, deliveredAnnouncement]);
+    res.json({ event: event || null, version, notice: notice || null });
   }));
 
   app.put(path, owner(async (req, res) => {
-    const { version: label, release_at, greeting, animation_seconds, enabled } = req.body || {};
+    const { version: label, release_at, greeting, animation_seconds } = req.body || {};
     const releaseDate = typeof release_at === "string" && /^\d{4}-\d{2}-\d{2}T/u.test(release_at) && new Date(release_at);
-    if (typeof label !== "string" || !/^\d{1,4}\.\d{1,4}\.\d{1,4}$/u.test(label) ||
+    if (label !== version ||
         !releaseDate || !Number.isFinite(releaseDate.getTime()) || typeof greeting !== "string" ||
-        greeting.length > 2000 || ![0, 4, 5, 6].includes(animation_seconds) || typeof enabled !== "boolean") {
+        greeting.length > 2000 || ![0, 4, 5, 6].includes(animation_seconds)) {
       return res.status(400).json({ error: "Проверьте версию, дату, текст и настройки анимации." });
     }
     await pool.query(`INSERT INTO rpm_release_events(id,version,release_at,greeting,animation_seconds)
       VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET
       version=CASE WHEN rpm_release_events.published_at IS NULL THEN excluded.version ELSE rpm_release_events.version END,
       release_at=CASE WHEN rpm_release_events.published_at IS NULL THEN excluded.release_at ELSE rpm_release_events.release_at END,
-      greeting=excluded.greeting, animation_seconds=excluded.animation_seconds,
-      enabled=$6 AND rpm_release_events.published_at IS NOT NULL`,
-    [officialEvent, label, releaseDate, greeting.trim(), animation_seconds, enabled]);
+      greeting=excluded.greeting, animation_seconds=excluded.animation_seconds`,
+    [officialEvent, label, releaseDate, greeting.trim(), animation_seconds]);
     res.sendStatus(204);
   }));
 
@@ -145,41 +139,73 @@ export function registerReleaseEventOwner(app, pool) {
     res.json(reward);
   }));
 
-  app.post(path + "/publish", owner(async (req, res) => {
+  app.post(path + "/activate", owner(async (_req, res) => {
+    const event = await activateOfficialRelease(pool);
+    if (!event) return res.status(409).json({ error: "????????? ????????? ? ??????? ??????????? ???? ??????." });
+    res.json(event);
+  }));
+
+  app.post(path + "/disable", owner(async (_req, res) => {
+    await pool.query("UPDATE rpm_release_events SET enabled=false WHERE id=$1", [officialEvent]);
+    res.sendStatus(204);
+  }));
+
+  app.post(path + "/send", owner(async (req, res) => {
     const revision = process.env.RENDER_GIT_COMMIT;
     if (process.env.RENDER !== "true" || process.env.RENDER_EXTERNAL_HOSTNAME !== "rpm-attorney-assistant.onrender.com" ||
         !/^[a-f\d]{40}$/u.test(revision || "") || req.body?.revision !== revision) {
       return res.status(409).json({ error: "Требуется подтверждённая ревизия production Render." });
     }
-    const result = await publishOfficialRelease(pool, version);
+    const result = await sendOfficialAnnouncement(pool);
     if (!result) return res.status(409).json({ error: "Проверьте дату и версию события." });
     res.json(result);
   }));
 }
 
-export async function publishOfficialRelease(pool, version) {
-  const { rows: [result] } = await pool.query(`WITH event AS (
-      UPDATE rpm_release_events SET published_at=now(), enabled=true,
-        recipient_count=(SELECT count(*) FROM rpm_users WHERE role='customer')
-      WHERE id=$1 AND published_at IS NULL AND release_at<=now() AND version=$2
-      RETURNING id,release_at,published_at,recipient_count
-    ), awards AS (
-      INSERT INTO rpm_release_rewards(event_id,user_id,eligible_since)
-      SELECT e.id,o.user_id,min(o.confirmed_at)
-      FROM event e JOIN rpm_orders o ON o.status='confirmed' AND o.confirmed_at<e.release_at
-      JOIN rpm_users u ON u.id=o.user_id AND u.role='customer'
-      GROUP BY e.id,o.user_id ON CONFLICT DO NOTHING
-    ), news AS (
-      INSERT INTO rpm_workspace_announcements(id,title,body,rich_html,metadata,draft,published_at)
-      SELECT id,$3,$4,$5,'{"category":"Релиз","icon":"�","priority":"important","href":"/updates","audience":"buyers"}',false,published_at
-      FROM event RETURNING id
-    ), delivery AS (
-      INSERT INTO rpm_workspace_announcement_recipients(announcement_id,user_id)
-      SELECT news.id,u.id FROM news CROSS JOIN rpm_users u WHERE u.role='customer'
-    )
-    SELECT published_at,recipient_count FROM event`, [officialEvent,version,noticeTitle,announcement.plain,announcement.html]);
-  if (result) return result;
-  const { rows: [previous] } = await pool.query(`SELECT published_at,recipient_count
-    FROM rpm_release_events WHERE id=$1 AND published_at IS NOT NULL`, [officialEvent]);
-  return previous || null;
+export async function activateOfficialRelease(pool) {
+  const { rows: [event] } = await pool.query(`WITH notice AS (
+    SELECT id,published_at,(SELECT count(*)::int FROM rpm_workspace_announcement_recipients r WHERE r.announcement_id=a.id) AS recipients
+    FROM rpm_workspace_announcements a WHERE id IN ($1,$2) AND NOT draft AND published_at<=now()
+    ORDER BY (id=$2) DESC LIMIT 1
+  ), activated AS (
+    INSERT INTO rpm_release_events(id,version,release_at,greeting,animation_seconds,enabled,published_at,announcement_id,recipient_count)
+    SELECT $1,$3,coalesce(n.published_at,e.release_at),coalesce(e.greeting,$4),coalesce(e.animation_seconds,5),
+      true,statement_timestamp(),n.id,n.recipients
+    FROM (SELECT 1) seed LEFT JOIN rpm_release_events e ON e.id=$1 LEFT JOIN notice n ON true
+    WHERE coalesce(n.published_at,e.release_at)<=now()
+    ON CONFLICT(id) DO UPDATE SET enabled=true,
+      published_at=coalesce(rpm_release_events.published_at,excluded.published_at),
+      announcement_id=coalesce(rpm_release_events.announcement_id,excluded.announcement_id),
+      recipient_count=coalesce(rpm_release_events.recipient_count,excluded.recipient_count),
+      release_at=CASE WHEN rpm_release_events.published_at IS NULL THEN excluded.release_at ELSE rpm_release_events.release_at END
+    RETURNING id,release_at,published_at,announcement_id
+  ), awards AS (
+    INSERT INTO rpm_release_rewards(event_id,user_id,eligible_since)
+    SELECT e.id,o.user_id,min(o.confirmed_at)
+    FROM activated e JOIN rpm_orders o ON o.status='confirmed' AND o.confirmed_at<e.release_at
+    JOIN rpm_users u ON u.id=o.user_id AND u.role='customer'
+    WHERE e.published_at=statement_timestamp()
+    GROUP BY e.id,o.user_id ON CONFLICT DO NOTHING
+  )
+  SELECT published_at,announcement_id FROM activated`, [officialEvent, deliveredAnnouncement, version, greeting]);
+  return event || null;
+}
+
+export async function sendOfficialAnnouncement(pool) {
+  const { rows: [result] } = await pool.query(`WITH claim AS (
+    UPDATE rpm_release_events SET announcement_id=$1,
+      recipient_count=(SELECT count(*) FROM rpm_users WHERE role='customer')
+    WHERE id=$1 AND announcement_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM rpm_workspace_announcements WHERE id IN ($1,$2))
+    RETURNING recipient_count
+  ), news AS (
+    INSERT INTO rpm_workspace_announcements(id,title,body,rich_html,metadata,draft,published_at)
+    SELECT $1,$3,$4,$5,'{"category":"?????","priority":"important","href":"/updates","audience":"buyers"}',false,now()
+    FROM claim RETURNING id,published_at
+  ), delivery AS (
+    INSERT INTO rpm_workspace_announcement_recipients(announcement_id,user_id)
+    SELECT news.id,u.id FROM news CROSS JOIN rpm_users u WHERE u.role='customer'
+  )
+  SELECT published_at,recipient_count FROM claim CROSS JOIN news`, [officialEvent,deliveredAnnouncement,noticeTitle,announcement.plain,announcement.html]);
+  return result || null;
 }

@@ -7,7 +7,7 @@ import { migrateWorkspace } from "../workspace-migrations.js";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { resolve, sep } from "node:path";
-import { officialEvent, publishOfficialRelease } from "../release-celebration.js";
+import { officialEvent, deliveredAnnouncement, sendOfficialAnnouncement } from "../release-celebration.js";
 import pg from "pg";
 import bcrypt from "bcryptjs";
 
@@ -2254,7 +2254,6 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await send(ownerPath, {cookie: customerAgain.cookie, method: "PUT", body: settings})).status, 403);
     assert.equal((await send(buyerPath + "claim", {method:"POST"})).status, 401);
     assert.equal((await send(buyerPath + "claim", {cookie: owner.cookie, method:"POST"})).status, 403);
-    assert.equal((await send(ownerPath, {cookie: owner.cookie, method: "PUT", body: settings})).status, 204);
 
     const hash = await bcrypt.hash(password, 4);
     await query(`INSERT INTO rpm_users(username,password_hash,rp_nickname)
@@ -2277,13 +2276,22 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await send("/api/customer/me", {cookie: tester.cookie})).data.user.has_license, false);
     assert.equal((await send("/api/customer/cases", {cookie: tester.cookie})).status, 403);
     assert.equal((await send("/api/panel/permissions", {cookie: tester.cookie})).status, 401);
-    assert.equal((await send(ownerPath + "/publish", {cookie: owner.cookie, method:"POST", body:{revision:"a".repeat(40)}})).status, 409);
-    const publications = await Promise.all([publishOfficialRelease({query}, label),publishOfficialRelease({query}, label)]);
-    assert.deepEqual(publications[0], publications[1]);
-    assert.ok(publications[0].recipient_count >= 2);
-    assert.equal((await send(buyerPath + "notice", {cookie: tester.cookie})).status, 200);
-    assert.match((await send(buyerPath + "notice", {cookie: newcomer.cookie})).data.rich_html, /<strong>/);
-    assert.equal((await query("SELECT count(*)::int AS n FROM rpm_workspace_announcement_recipients WHERE announcement_id=$1", [officialEvent])).rows[0].n, publications[0].recipient_count);
+    assert.equal((await send(ownerPath + "/send", {cookie: owner.cookie, method:"POST", body:{revision:"a".repeat(40)}})).status, 409);
+    await query("INSERT INTO rpm_workspace_announcements(id,title,body,rich_html,published_at) VALUES($1,'RPM v0.12.0','Fixture','<strong>Fixture</strong>',$2)", [deliveredAnnouncement,date]);
+    await query("INSERT INTO rpm_workspace_announcement_recipients(announcement_id,user_id) SELECT $1,id FROM rpm_users WHERE username IN ('release-tester','release-new')", [deliveredAnnouncement]);
+    assert.equal((await send(ownerPath, {cookie:owner.cookie})).data.event,null);
+    assert.equal(await sendOfficialAnnouncement({query}),null);
+    const activate = () => send(ownerPath + "/activate", {cookie:owner.cookie,method:"POST"});
+    assert.equal((await send(ownerPath + "/activate", {cookie:newcomer.cookie,method:"POST"})).status,403);
+    const activations = await Promise.all([activate(),activate()]);
+    assert.deepEqual(activations.map(result=>result.status),[200,200]);
+    assert.deepEqual(activations[0].data,activations[1].data);
+    assert.equal(activations[0].data.announcement_id,deliveredAnnouncement);
+    assert.equal(await sendOfficialAnnouncement({query}),null);
+    assert.equal((await send(buyerPath + "notice", {cookie:tester.cookie})).status,200);
+    assert.match((await send(buyerPath + "notice", {cookie:newcomer.cookie})).data.rich_html, /<strong>/);
+    assert.equal((await query("SELECT count(*)::int AS n FROM rpm_workspace_announcement_recipients WHERE announcement_id=$1", [deliveredAnnouncement])).rows[0].n,2);
+    assert.equal((await query("SELECT count(*)::int AS n FROM rpm_workspace_announcements WHERE id=$1", [officialEvent])).rows[0].n,0);
 
     const claim = cookie => send(buyerPath + "claim", {method:"POST",cookie});
     const results = await Promise.all([claim(tester.cookie),claim(tester.cookie),claim(tester.cookie)]);
@@ -2388,7 +2396,9 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     const saved = await send(ownerPath, {cookie:owner.cookie});
     assert.ok(saved.data.event.eligible >= 1);
     assert.ok(saved.data.event.shown >= 2);
-    assert.equal((await send(ownerPath, {cookie:owner.cookie,method:"PUT",body:{...settings,enabled:false}})).status,204);
+    assert.equal((await send(ownerPath + "/disable", {cookie:owner.cookie,method:"POST"})).status,204);
+    assert.equal((await activate()).status,200);
+    assert.equal((await send(buyerPath + "reward", {cookie:testerAgain.cookie})).data.reward.reward_id,shown.reward.reward_id);
     assert.equal((await claim(testerAgain.cookie)).status,204);
   });
 
