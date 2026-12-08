@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import MarkdownIt from "markdown-it";
 
 export const categories = {
@@ -14,6 +15,8 @@ export const siteUpdates = "https://rpm-attorney-assistant.onrender.com/updates"
 export const noMentions = { parse: [], repliedUser: false };
 export const snowflake = value => typeof value === "string" && /^\d{17,20}$/u.test(value);
 export const uuid = value => typeof value === "string" && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(value);
+export const legacyNewsMarker = (id, index) => "RPM:" + id + ":" + index;
+export const newsToken = id => createHash("sha256").update(id).digest("hex").slice(0, 24);
 export const escapeHtml = value => String(value).replace(/[&<>"']/gu, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 })[char]);
@@ -43,12 +46,14 @@ export function validateNews(input, { draft = false } = {}) {
 
 export function renderNews(news) {
   const date = news.published_at ? new Date(news.published_at).toISOString() : "";
-  const label = [categories[news.category][0], news.version, date.slice(0, 10)].filter(Boolean).join(" · ");
+  const day = date.slice(0, 10);
+  const label = [categories[news.category][0], news.version && "v" + news.version].filter(Boolean).join(" · ");
   const images = news.images.map(url => '<a href="' + escapeHtml(url) +
     '" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" alt="Изображение новости" src="' +
     escapeHtml(url) + '"></a>').join("");
-  return '<article id="news-' + escapeHtml(news.id) + '"><h2>' + escapeHtml(news.title) +
-    '</h2><p>' + escapeHtml(label) + '</p>' + markdown.render(news.body) + images + '</article>';
+  return '<article class="public-news" id="news-' + escapeHtml(news.id) + '"><span id="release-' + newsToken(news.id) +
+    '"></span><p class="public-news-meta">' + escapeHtml(label) + (day ? ' · <time datetime="' + day + '">' + day +
+    '</time>' : '') + '</p><h2>' + escapeHtml(news.title) + '</h2>' + markdown.render(news.body) + images + '</article>';
 }
 
 export function splitNews(body) {
@@ -85,14 +90,17 @@ export function newsEmbeds(news) {
   const text = discordTextParts(news.body);
   const total = Math.max(text.length, news.images.length);
   return Array.from({ length: total }, (_, index) => {
-    const label = [category, news.version, total > 1 ? (index + 1) + "/" + total : ""].filter(Boolean).join(" · ");
+    const date = new Date(news.published_at).toISOString();
+    const historical = news.origin === "history";
+    const label = [category, news.version && "v" + news.version, historical && date.slice(0, 10),
+      total > 1 ? (index + 1) + "/" + total : ""].filter(Boolean).join(" · ");
     return {
       title: news.title,
-      url: siteUpdates + (news.on_site ? "#news-" + news.id : ""),
+      url: siteUpdates + "?post=" + newsToken(news.id) + "." + index + (news.on_site ? "#release-" + newsToken(news.id) : ""),
       ...(text[index]?.trim() ? { description: text[index] } : {}),
       ...(news.images[index] ? { image: { url: news.images[index] } } : {}),
-      color, timestamp: new Date(news.published_at).toISOString(),
-      footer: { text: label + " · RPM:" + news.id + ":" + index }
+      color, ...(!historical && { timestamp:date }),
+      footer: { text: label }
     };
   });
 }

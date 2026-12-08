@@ -33,6 +33,8 @@ test("Markdown is rendered safely and long embeds retain Unicode, links and orde
   const article = { ...input,id:randomUUID(),body,published_at:"2026-12-07" };
   assert.equal(splitNews(body).join(""),body);
   const embeds = newsEmbeds(article);
+  assert.ok(embeds.every(embed => !JSON.stringify(embed).includes(article.id)));
+  assert.equal(new Set(embeds.map(embed => embed.url)).size,embeds.length);
   assert.ok(embeds.length > 1);
   assert.equal(embeds.map(embed => embed.description).join(""),body);
   assert.ok(embeds.every(embed => embed.description.length < 4096 && !/[\uD800-\uDBFF]$/u.test(embed.description)));
@@ -45,6 +47,14 @@ test("Markdown is rendered safely and long embeds retain Unicode, links and orde
   assert.equal(validateNews({ ...input,images:["javascript:alert(1)"] }),null);
   assert.deepEqual(historicalNews.map(row => row.date),historicalNews.map(row => row.date).sort());
   assert.equal(new Set(historicalNews.map(row => row.version)).size,historicalNews.length);
+  for (const entry of historicalNews) {
+    const historical = { ...article,...entry,origin:"history",images:[],published_at:entry.date };
+    const [embed] = newsEmbeds(historical);
+    assert.match(embed.description,/^### Что изменилось\n\n- /u);
+    assert.ok(embed.footer.text.includes(entry.date));
+    assert.equal(embed.timestamp,undefined);
+    assert.match(renderNews(historical),/<ul>/u);
+  }
 });
 
 const testTools = process.env.WORKSPACE_TEST_TOOLS
@@ -60,8 +70,10 @@ test("PostgreSQL queue recovers a sent part after a failed transaction, edits, a
   const db = new PGlite();
   t.after(() => db.close());
   const migration = await readFile(new URL("../migrations/030_discord_news.sql",import.meta.url),"utf8");
+  const formatMigration = await readFile(new URL("../migrations/031_news_embed_format.sql",import.meta.url),"utf8");
   await db.exec(migration);
   await db.exec(migration);
+  await db.exec(formatMigration);
   const pool = { connect:async () => ({ query:db.query.bind(db),release() {} }) };
   const id = randomUUID();
   const flags = { state:"published",site:true,discord:true,notice:false };
@@ -105,6 +117,15 @@ test("PostgreSQL queue recovers a sent part after a failed transaction, edits, a
   assert.equal((await job()).status,"synced");
   assert.equal(await runDiscordJob(pool,channel,bot,owner),false);
   const first = messages.keys().next().value;
+  await db.query("UPDATE rpm_news_discord_jobs SET embed_format=0 WHERE news_id=$1",[id]);
+  messages.get(first).embeds[0].footer.text += " · RPM:" + id + ":0";
+  await db.exec(formatMigration);
+  await db.exec(formatMigration);
+  assert.equal((await job()).edit_only,true);
+  await runDiscordJob(pool,channel,bot,owner,false);
+  assert.equal(sends,3);
+  assert.ok(messages.has(first));
+  assert.doesNotMatch(messages.get(first).embeds[0].footer.text,/RPM:/u);
   const previous = String((await saved()).revision);
   assert.equal(await save(previous,input),id);
   assert.equal(await save(previous,input),null);
@@ -154,4 +175,14 @@ test("PostgreSQL queue recovers a sent part after a failed transaction, edits, a
   await persistDiscordMessage(pool,{ ...incoming,content:"Delayed",editedTimestamp:incoming.createdTimestamp + 20 });
   assert.equal((await inbound()).state,"archived");
   assert.equal((await inbound()).body,"Edited");
+
+  await save(String((await saved()).revision),{ ...input,body });
+  await runDiscordJob(pool,channel,bot,owner);
+  const deleted = [...messages.values()].find(message => message.author.id === bot);
+  messages.delete(deleted.id);
+  await archiveDiscordMessage(pool,deleted);
+  await runDiscordJob(pool,channel,bot,owner);
+  assert.equal((await saved()).state,"archived");
+  assert.deepEqual([...messages.keys()],[existing.id]);
+  assert.equal((await saved()).notice_sent_at,null);
 });

@@ -22,7 +22,7 @@ export async function newsOperation(db, id, action, actor = null) {
 
 export async function enqueueNews(db, id) {
   await db.query(`INSERT INTO rpm_news_discord_jobs(news_id) VALUES($1) ON CONFLICT(news_id)
-    DO UPDATE SET status='pending', attempts=0, next_at=now(), error_code=NULL`, [id]);
+    DO UPDATE SET status='pending', attempts=0, next_at=now(), error_code=NULL, edit_only=false`, [id]);
 }
 
 export async function saveOwnedNews(db, id, versionAt, input, flags, actor) {

@@ -72,5 +72,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: .65rem 1.2rem; }
   .button, .discord-link { transition: background-color .16s ease; }
 }
 
-article[id^="news-"] img { display:block; max-width:100%; max-height:32rem; object-fit:contain; border-radius:.6rem; margin-block:.75rem; }
-article[id^="news-"] { overflow-wrap:anywhere; margin-block-end:2rem; }
+.release-history { padding-block:0; border-bottom:0; }
+.public-news { overflow-wrap:anywhere; margin-block-end:1.25rem; padding:clamp(1rem, 3vw, 1.5rem); background:var(--panel); border:1px solid var(--border); border-inline-start:.25rem solid #8954db; border-radius:.85rem; }
+.public-news .public-news-meta { margin-block:0 .4rem; color:var(--accent); font-size:.875rem; font-weight:650; }
+.public-news h2 { margin-block:0 1rem; }
+.public-news :is(ul,ol) { padding-inline-start:1.3rem; }
+.public-news li + li { margin-block-start:.45rem; }
+.public-news img { display:block; max-width:100%; max-height:32rem; object-fit:contain; border-radius:.6rem; margin-block:.75rem; }

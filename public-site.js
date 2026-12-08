@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { renderNews } from "./news-content.js";
+import { historicalNews, withHistoricalCopy } from "./news-history.js";
 import { defaultDiscord } from "./public-release.js";
 
 const origin = "https://rpm-attorney-assistant.onrender.com";
@@ -85,17 +86,7 @@ const pages = {
     <details><summary>Как начать разбор дела?</summary><p>Откройте рабочую панель из кабинета. Укажите обстоятельства и доказательства, выберите редакцию и запустите анализ. Проверьте найденные нормы перед сохранением результата.</p></details>
     <details><summary>Что делать, если достигнут лимит устройств?</summary><p>Откройте список устройств с уже доступного устройства и отзовите лишнее. Если войти не удаётся, обратитесь в <a href="/support">поддержку</a>.</p></details>
     <details><summary>Где посмотреть срок доступа?</summary><p>Дата окончания и статус доступны в <a href="/app/account.html#accountLicense">разделе подписки</a>.</p></details>`],
-  "/updates": ["История обновлений", `<p>Версия веб-приложения в пакете · ${version}</p>
-    <h2>0.12.2 · Панель праздничного события</h2><p>Исправлено отображение кнопок и загрузка настроек официального события.</p>
-    <h2>0.12.1 · Праздничное событие</h2><p>Активация поздравления, управление наградами и отправка уведомления выполняются отдельно.</p>
-    <h2>0.12.0 · Публичный релиз</h2><p>Обновлена главная, добавлены страница статуса, официальный Discord и памятная награда Beta Tester за подтверждённую покупку до релиза. Справочник адвоката продолжает искать по базе при сбое Gemini.</p>
-    <h2>0.11.0 · Management &amp; Support Update</h2><p>Обновлены личный кабинет и панель владельца. В панели доступны нормативная база и редактор форматированных уведомлений. В поддержке появились гостевые обращения, архив с восстановлением, счётчики непрочитанных и настройка звука. При временной перегрузке Gemini запрос может быть повторён автоматически.</p>
-    <h2>0.10.0 · Legislative Studio</h2><p>Проекты RPM SOUTH, сравнение редакций, проверка источников IC и OOC, редактор правок и законодательные инициативы. Раздел открывается в общем рабочем пространстве RPM, наследует тему и содержит учебный пример.</p>
-    <h2>0.9.4 · RP Library 2.0</h2><p>Личные и общие RP-отыгровки, отдельные поля для готовых мужского и женского вариантов, построчное копирование и история общих шаблонов.</p>
-    <h2>0.9.3 · RPM Government Assistant</h2><p>Обновлены обзор и навигация Мэрии, добавлен встроенный просмотр Устава и предпросмотр RP-команд. ИИ-помощник отвечает с проверяемыми ссылками. Доступны проверка дресс-кода, пять профилей RPM Training, перенос черновиков УДО в CRM и управление редакциями материалов.</p>
-    <h2>0.9.2 · RPM AI Lecture Studio</h2><p>Конструктор учебных черновиков Gemini, самостоятельная подготовка по регламенту, библиотека с историей версий, экспорт и телесуфлёр.</p>
-    <h2>0.9.1 · Мэрия и государственная служба</h2><p>Добавлены Устав Мэрии и шесть связанных источников, справочник по дресс-коду, RP-отыгровки и конструктор удостоверения, помощник по УДО, официальные аттестации и калькулятор надбавок.</p>
-    <h2>0.9.0 · RPM Legal CRM 2.0</h2><p>В адвокатской практике доступны расширенные карточки клиентов, дела с доской Kanban, задачи и заседания в календаре, учёт игровых гонораров и аналитика. Добавлены шаблоны документов, печать в PDF и интерактивное обучение. Юридический ИИ и Live Assistant доступны из рабочего процесса по делу.</p>
+  "/updates": ["История обновлений", `<h2>0.9.2 · RPM AI Lecture Studio</h2><p>Конструктор учебных черновиков Gemini, самостоятельная подготовка по регламенту, библиотека с историей версий, экспорт и телесуфлёр.</p>
     <h2>0.8.0 · Публичный сайт и безопасность</h2><p>Добавлены главная страница, справка, условия подписки и описание обработки данных. Обновлён вход в аккаунт. Лимиты запросов сохраняются при перезапуске.</p>
     <h2>0.8.1 · Восстановление доступа</h2><p>Добавлена проверка аккаунта перед отзывом старых устройств и сессий. Выход сохраняет привязку доверенного устройства для повторного входа.</p>
     <h2>Редакция АНК от 27.11.2026</h2><p>В библиотеке доступны 43 статьи действующей редакции и сравнение с предыдущей. В рабочем пространстве опубликовано уведомление.</p>
@@ -216,15 +207,26 @@ export function registerPublicSite(app, root, pool) {
     app.get(pathname, async (_req, res) => {
       let news = "";
       if (pathname === "/updates" && pool) {
-        const { rows } = await pool.query(`SELECT id,title,body,category,version,images,published_at FROM rpm_news
-          WHERE state='published' AND on_site ORDER BY published_at DESC,id DESC LIMIT 200`).catch(error => {
+        const { rows } = await pool.query(`SELECT id,title,body,category,version,images,published_at,origin,origin_key,state,on_site
+          FROM rpm_news WHERE origin='history' OR (state='published' AND on_site)
+          ORDER BY (origin='history') DESC,published_at DESC,id DESC LIMIT 200`).catch(error => {
           if (error.code !== "42P01") throw error;
           return { rows: [] };
         });
-        if (rows.length) {
+        const latest = rows.filter(row => row.origin !== "history");
+        const mappedHistory = new Map(rows.filter(row => row.origin === "history").map(row => [row.origin_key,row]));
+        const releases = historicalNews.flatMap(entry => {
+          const row = mappedHistory.get("history:" + entry.version);
+          if (row) return row.state === "published" && row.on_site ? [withHistoricalCopy(row)] : [];
+          if (latest.some(news => news.version === entry.version && news.title === entry.title)) return [];
+          return [{ ...entry,id:"v" + entry.version,published_at:entry.date,images:[],
+            body:entry.body.split("\n\n[История обновлений RPM]")[0] }];
+        });
+        if ([...latest,...releases].some(row => row.images.length)) {
           res.set("Content-Security-Policy",contentSecurityPolicy({ newsImages:true }));
-          news = rows.map(renderNews).join("");
         }
+        news = '<p>Версия веб-приложения в пакете · ' + version + '</p>' + latest.map(renderNews).join("") + (releases.length
+          ? '<section class="release-history" aria-label="Хронология релизов">' + releases.map(renderNews).join("") + '</section>' : "");
       }
       res.type("html").send(page(title, news + body + (communityPages.has(pathname) ? community : ""), pathname));
     });

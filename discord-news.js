@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { ChannelType, Client, Events, GatewayIntentBits, MessageFlags, MessageType, Partials, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
-import { categories, newsEmbeds, noMentions, publicImage, snowflake, validateNews } from "./news-content.js";
+import { categories, legacyNewsMarker, newsEmbeds, newsToken, noMentions, publicImage, siteUpdates, snowflake, validateNews } from "./news-content.js";
+import { withHistoricalCopy } from "./news-history.js";
 import { enqueueNews, newsOperation, transaction } from "./news-store.js";
 
 const channelTypes = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -9,7 +10,6 @@ const settings = async db => (await db.query("SELECT enabled,editors FROM rpm_di
 const failureCode = error => String(error.code || error.name || "Error").replace(/[^\w-]/gu, "").slice(0, 60);
 const report = error => console.warn("Discord news:", failureCode(error));
 const missingMessage = error => Number(error.code) === 10008;
-const marker = (id, index) => "RPM:" + id + ":" + index;
 const validType = message => message.type === MessageType.Default || message.type === MessageType.Reply;
 
 export async function* channelHistory(channel, since = 0) {
@@ -86,6 +86,16 @@ export async function archiveDiscordMessage(pool,message) {
       WHERE source_message_id=$1 AND guild_id=$2 AND channel_id=$3 AND origin='discord'
         AND state<>'archived' RETURNING id`,[message.id,guildId,channelId]);
     for (const row of rows) await newsOperation(db,row.id,"discord_deleted");
+    const mapped = await db.query(`SELECT n.id FROM rpm_news n JOIN rpm_news_discord_parts p ON p.news_id=n.id
+      WHERE p.message_id=$1 AND p.guild_id=$2 AND p.channel_id=$3 AND n.state='published' FOR UPDATE OF n`,
+    [message.id,guildId,channelId]);
+    for (const { id } of mapped.rows) {
+      const { rowCount } = await db.query("DELETE FROM rpm_news_discord_parts WHERE news_id=$1 AND message_id=$2", [id,message.id]);
+      if (!rowCount) continue;
+      await db.query("UPDATE rpm_news SET state='archived',updated_at=clock_timestamp(),revision=revision+1 WHERE id=$1",[id]);
+      await enqueueNews(db,id);
+      await newsOperation(db,id,"discord_deleted");
+    }
   });
 }
 
@@ -110,9 +120,17 @@ export async function deliverNews(db, channel, news, botId, approvedEditors) {
       (news.guild_id && (news.guild_id !== channel.guildId || news.channel_id !== channel.id))) {
     throw Object.assign(new Error("Channel changed"), { code: "CHANNEL_MISMATCH" });
   }
-  if (news.source_message_id && news.origin === "history") return;
-  const embeds = news.state === "published" && news.on_discord ? newsEmbeds(news) : [];
+  const embeds = news.state === "published" && news.on_discord ? newsEmbeds(withHistoricalCopy(news)) : [];
   const parts = new Map(rows.map(row => [row.part, row.message_id]));
+  if (news.source_message_id && news.origin === "history" && !parts.size) {
+    if (!news.edit_only) return;
+    const original = await channel.messages.fetch({ message:news.source_message_id,cache:false,force:true });
+    if (original.author.id !== botId || original.webhookId) return;
+    parts.set(0, original.id);
+  }
+  if (news.edit_only && embeds.some((_,index) => !parts.has(index))) {
+    throw Object.assign(new Error("Cannot refresh without creating messages"), { code:"MESSAGE_REMOVED" });
+  }
   const recovered = new Map();
   if (embeds.some((_,index) => !parts.has(index)) || !embeds.length) {
     const since = news.origin === "history" && !rows.length && embeds.length
@@ -120,25 +138,33 @@ export async function deliverNews(db, channel, news, botId, approvedEditors) {
     let historicalMatch;
     for await (const message of channelHistory(channel, since)) {
       if (message.author.id === botId && !message.webhookId) {
-        const prefix = "RPM:" + news.id + ":";
-        const footer = message.embeds[0]?.footer?.text?.split(" · ").at(-1);
-        if (footer?.startsWith(prefix)) recovered.set(Number(footer.slice(prefix.length)),message.id);
+        const embed = message.embeds[0];
+        const prefix = legacyNewsMarker(news.id,"");
+        const footer = embed?.footer?.text?.split(" · ").at(-1);
+        const urlPrefix = siteUpdates + "?post=" + newsToken(news.id) + ".";
+        const part = footer?.startsWith(prefix) ? footer.slice(prefix.length) :
+          embed?.url?.startsWith(urlPrefix) ? embed.url.slice(urlPrefix.length).split("#",1)[0] : "";
+        if (/^(?:0|[1-9]\d?)$/u.test(part)) recovered.set(Number(part),message.id);
       }
       if (!historicalMatch && news.origin === "history" && !rows.length && embeds.length &&
           (message.author.id === botId || acceptsMessage(message, channel.guildId, channel.id,
             approvedEditors[0], approvedEditors.slice(1))) && versionInMessage(message,news.version)) {
         const footer = message.embeds[0]?.footer?.text || "";
-        if (!footer.includes(marker(news.id,0))) historicalMatch = message.id;
+        if (!footer.endsWith(legacyNewsMarker(news.id,0))) historicalMatch = message;
       }
     }
     if (historicalMatch && !recovered.size) {
-      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[historicalMatch]);
-      await db.query(`UPDATE rpm_news SET guild_id=$2,channel_id=$3,
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[historicalMatch.id]);
+      const { rows:[matched] } = await db.query(`UPDATE rpm_news SET guild_id=$2,channel_id=$3,
         source_message_id=CASE WHEN NOT EXISTS (SELECT 1 FROM rpm_news WHERE guild_id=$2 AND channel_id=$3
           AND source_message_id=$4) THEN $4 END
-        WHERE id=$1`,[news.id,channel.guildId,channel.id,historicalMatch]);
+        WHERE id=$1 RETURNING source_message_id`,[news.id,channel.guildId,channel.id,historicalMatch.id]);
       await newsOperation(db,news.id,"history_matched");
-      return;
+      if (!matched.source_message_id || historicalMatch.author.id !== botId || historicalMatch.webhookId || embeds.length !== 1) return;
+      const linked = await db.query("SELECT 1 FROM rpm_news_discord_parts WHERE guild_id=$1 AND channel_id=$2 AND message_id=$3",
+        [channel.guildId,channel.id,historicalMatch.id]);
+      if (linked.rowCount) return;
+      parts.set(0,historicalMatch.id);
     }
   }
   for (const [part,id] of recovered) if (!parts.has(part)) parts.set(part,id);
@@ -154,7 +180,7 @@ export async function deliverNews(db, channel, news, botId, approvedEditors) {
       }
     }
     if (!id) {
-      const nonce = createHash("sha256").update(marker(news.id,index)).digest("hex").slice(0,25);
+      const nonce = createHash("sha256").update(legacyNewsMarker(news.id,index)).digest("hex").slice(0,25);
       id = (await channel.send({ ...payload, nonce, enforceNonce:true })).id;
     }
     await db.query(`INSERT INTO rpm_news_discord_parts(news_id,part,guild_id,channel_id,message_id)
@@ -162,6 +188,7 @@ export async function deliverNews(db, channel, news, botId, approvedEditors) {
     [news.id,index,channel.guildId,channel.id,id]);
   }
   for (const [part,id] of parts) {
+    if (news.edit_only) break;
     if (part < embeds.length) continue;
     await deleteMessage(channel,id);
     await db.query("DELETE FROM rpm_news_discord_parts WHERE news_id=$1 AND part=$2",[news.id,part]);
@@ -172,24 +199,24 @@ export async function runDiscordJob(pool, channel, botId, owner, canReadHistory 
   return transaction(pool, async db => {
     const config = await settings(db);
     if (!config.enabled) return false;
-    const { rows:[news] } = await db.query(`SELECT n.*,j.attempts FROM rpm_news n JOIN rpm_news_discord_jobs j ON j.news_id=n.id
+    const { rows:[news] } = await db.query(`SELECT n.*,j.attempts,j.edit_only FROM rpm_news n JOIN rpm_news_discord_jobs j ON j.news_id=n.id
       WHERE j.status='pending' AND j.next_at<=now()
-        AND (n.origin<>'history' OR ($1 AND NOT EXISTS (
+        AND (n.origin<>'history' OR j.edit_only OR n.state='archived' OR ($1 AND NOT EXISTS (
           SELECT 1 FROM rpm_news older JOIN rpm_news_discord_jobs queue ON queue.news_id=older.id
           WHERE older.origin='history' AND (older.published_at,older.version)<(n.published_at,n.version)
-            AND queue.status<>'synced')))
+            AND older.state='published' AND NOT queue.edit_only AND queue.status<>'synced')))
       ORDER BY j.next_at,n.published_at,n.id LIMIT 1 FOR UPDATE OF n,j SKIP LOCKED`,[canReadHistory]);
     if (!news) return false;
     await db.query("SAVEPOINT delivery");
     try {
       await deliverNews(db,channel,news,botId,[owner,...config.editors]);
       await db.query(`UPDATE rpm_news_discord_jobs SET status='synced',synced_at=clock_timestamp(),attempted_at=clock_timestamp(),
-        error_code=NULL WHERE news_id=$1`,[news.id]);
+        error_code=NULL,embed_format=1 WHERE news_id=$1`,[news.id]);
       await newsOperation(db,news.id,"discord_synced");
     } catch (error) {
       await db.query("ROLLBACK TO SAVEPOINT delivery");
       const attempts = news.attempts + 1;
-      const permanent = [50001,50013,50035,10003].includes(Number(error.code)) || ["CHANNEL_MISMATCH","MESSAGE_REMOVED"].includes(error.code);
+      const permanent = [50001,50013,50035,10003,10008].includes(Number(error.code)) || ["CHANNEL_MISMATCH","MESSAGE_REMOVED"].includes(error.code);
       const code = failureCode(error);
       await db.query(`UPDATE rpm_news_discord_jobs SET attempts=$2,status=$3,
         next_at=clock_timestamp()+make_interval(secs=>$4),attempted_at=clock_timestamp(),error_code=$5 WHERE news_id=$1`,
@@ -304,21 +331,22 @@ export function createDiscordNews(pool, env = process.env) {
         if (!await runDiscordJob(pool,channel,client.user.id,owner,content)) break;
       }
       // Inspect a rotating batch of imported messages to catch edits and deletions during downtime.
-      if (content) {
-        await catchUp();
-        const { rows } = await pool.query(`SELECT source_message_id FROM rpm_news WHERE guild_id=$1 AND channel_id=$2
-          AND origin='discord' AND state='published' AND source_message_id>$3 ORDER BY source_message_id LIMIT 3`,
-        [guildId,channelId,reconcileAfter]);
-        if (rows.length) reconcileAfter = rows.at(-1).source_message_id;
-        else reconcileAfter = "";
-        for (const row of rows) {
-          try {
-            const message = await channel.messages.fetch({message:row.source_message_id,cache:false,force:true});
-            await importMessage(message);
-          } catch (error) {
-            if (!missingMessage(error)) throw error;
-            await archiveDeleted({ id:row.source_message_id,guildId,channelId });
-          }
+      if (content) await catchUp();
+      const { rows } = await pool.query(`SELECT * FROM (
+        SELECT source_message_id AS id,true AS inbound FROM rpm_news WHERE guild_id=$1 AND channel_id=$2
+          AND origin='discord' AND state='published' AND $4
+        UNION ALL
+        SELECT p.message_id,false FROM rpm_news_discord_parts p JOIN rpm_news n ON n.id=p.news_id
+          WHERE p.guild_id=$1 AND p.channel_id=$2 AND n.state='published'
+        ) messages WHERE id>$3 ORDER BY id LIMIT 3`,[guildId,channelId,reconcileAfter,content]);
+      reconcileAfter = rows.at(-1)?.id || "";
+      for (const { id,inbound } of rows) {
+        try {
+          const message = await channel.messages.fetch({message:id,cache:false,force:true});
+          if (inbound) await importMessage(message);
+        } catch (error) {
+          if (!missingMessage(error)) throw error;
+          await archiveDeleted({ id,guildId,channelId });
         }
       }
     } catch (error) {

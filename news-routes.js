@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { categories, renderNews, snowflake, uuid, validateNews } from "./news-content.js";
 import { enqueueNews, newsOperation, saveOwnedNews, transaction } from "./news-store.js";
-import { historicalNews } from "./news-history.js";
+import { historicalNews, withHistoricalCopy } from "./news-history.js";
 
 export function registerNewsRoutes(app, pool, integration, requireOwner) {
   const path = "/api/owner/community-news";
@@ -24,7 +24,7 @@ export function registerNewsRoutes(app, pool, integration, requireOwner) {
       FROM rpm_news n LEFT JOIN rpm_news_discord_jobs j ON j.news_id=n.id
       LEFT JOIN rpm_news_discord_parts p ON p.news_id=n.id AND p.part=0
       ORDER BY n.updated_at DESC LIMIT 200`);
-    res.json({ rows,categories });
+    res.json({ rows:rows.map(withHistoricalCopy),categories });
   });
 
   app.get(path + "/:id/revisions",async (req,res) => {

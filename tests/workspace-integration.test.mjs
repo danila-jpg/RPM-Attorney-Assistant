@@ -2291,6 +2291,14 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         });
         await context.addCookies(cookies);
         const page = await context.newPage();
+        await page.goto(origin + "/updates");
+        const history = page.locator(".release-history");
+        const dates = await history.locator("time").evaluateAll(nodes => nodes.map(node => node.dateTime));
+        assert.ok(dates.length > 1);
+        assert.deepEqual(dates,[...dates].sort());
+        assert.ok(dates.every(date => /^\d{4}-\d{2}-\d{2}$/u.test(date)));
+        assert.equal(await history.locator("article ul").count(),dates.length);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.goto(origin + "/owner#communityNews");
         const editor = page.locator("#communityNews");
         await editor.locator('select[name="category"] option[value="community"]').waitFor({ state:"attached" });
