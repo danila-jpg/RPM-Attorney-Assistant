@@ -497,7 +497,7 @@ app.use("/api/admin", requireAdmin);
 app.get("/owner", requireOwner, async (req, res) => {
   const html = await fs.readFile(path.join(__dirname, "private", "owner.html"), "utf8");
   const revision = encodeURIComponent(process.env.RENDER_GIT_COMMIT || "local");
-  sendProtectedPage(res, html.replace("OWNER_RELEASE_REVISION", revision), { newsImages:true });
+  sendProtectedPage(res, html.replaceAll("OWNER_RELEASE_REVISION", revision), { newsImages:true });
 });
 
 async function writeOwnerAudit(req, action, entityType, entityId, details = {}) {

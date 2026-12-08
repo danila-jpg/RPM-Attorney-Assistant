@@ -1,6 +1,7 @@
 ﻿import { element } from "./workspace-common.js";
 const $ = id => document.getElementById(id);
 const wrap = document.querySelector(".wrap");
+const content = $("owner-content");
 const nav = $("mainTabs");
 const toggle = $("owner-menu-toggle");
 const dialog = $("owner-search");
@@ -35,18 +36,19 @@ const groups = [
 ];
 const entries = groups.flatMap(([,items])=>items);
 const panels = new Map();
+const panelChildren = [...content.children];
 for (const [key,label,icon,id] of entries) {
   if (!id) continue;
   const target = $(id);
   if (!target) continue;
-  const panel = [...wrap.children].find(child=>child===target || child.contains(target));
+  const panel = panelChildren.find(child=>child===target || child.contains(target));
   if (panel) panels.set(panel,key);
 }
 if ($("ownerPracticeUsage")) {
-  const panel=[...wrap.children].find(child=>child.contains($("ownerPracticeUsage")));
+  const panel=panelChildren.find(child=>child.contains($("ownerPracticeUsage")));
   if (panel) panels.set(panel,"metrics");
 }
-for (const child of wrap.children) {
+for (const child of panelChildren) {
   if (!panels.has(child) && child.matches(".section,.layout,.grid,.filters,details,#globalMessage")) panels.set(child,"overview");
 }
 function navigate(key) {

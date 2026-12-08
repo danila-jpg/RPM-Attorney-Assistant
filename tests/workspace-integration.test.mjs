@@ -2300,6 +2300,33 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         await editor.locator('[data-news="preview"] strong').filter({hasText:"preview"}).waitFor();
         await page.locator('a[data-section="discordIntegration"]').click();
         await page.locator("#discordIntegration [data-news=status]").filter({hasText:/Синхронизация отключена/u}).waitFor();
+        await page.locator('a[data-section="releaseEvent"]').click();
+        await page.locator("#releaseEventStats").filter({hasText:/Наград выдано — \d+ · Поздравление открыли — \d+/u}).waitFor();
+        for (const width of [390, 1366]) {
+          await page.setViewportSize({ width, height:844 });
+          const layouts = await page.evaluate(async () => {
+            const { applyAppearance } = await import("/appearance.js");
+            const { themes } = await import("/theme-catalog.js");
+            const nav = document.querySelector("#mainTabs");
+            const content = document.querySelector("#owner-content");
+            const profiles = [...themes.map(({ id }) => ({ theme:id })),
+              ...["light","dark"].map(automatic => ({ theme:"auto",preferences:{ automatic } }))];
+            return profiles.map(profile => {
+              applyAppearance(profile);
+              const menu = nav.getBoundingClientRect();
+              const panel = content.getBoundingClientRect();
+              return {
+                id:profile.theme,
+                sideBySide:menu.right < panel.left && menu.top === panel.top,
+                stacked:menu.bottom <= panel.top,
+                fits:document.documentElement.scrollWidth <= innerWidth
+              };
+            });
+          });
+          for (const layout of layouts) {
+            assert.ok(layout.fits && (width > 850 ? layout.sideBySide : layout.stacked), layout.id + " at " + width);
+          }
+        }
       } finally { await browser.close(); }
     }
   });

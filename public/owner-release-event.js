@@ -50,7 +50,7 @@ async function load() {
     "Наград выдано — " + (event?.issued ?? 0),
     "Поздравление открыли — " + (event?.shown ?? 0),
     notice ? "Уведомление отправлено · получателей " + notice.recipients : "Уведомление ожидает отправки"
-  ].filter(Boolean).join(" ? ");
+  ].filter(Boolean).join(" · ");
 }
 
 async function run(action) {
