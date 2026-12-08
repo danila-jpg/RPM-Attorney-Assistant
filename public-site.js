@@ -217,7 +217,7 @@ export function registerPublicSite(app, root, pool) {
         const mappedHistory = new Map(rows.filter(row => row.origin === "history").map(row => [row.origin_key,row]));
         const releases = historicalNews.flatMap(entry => {
           const row = mappedHistory.get("history:" + entry.version);
-          if (row) return row.state === "published" && row.on_site ? [withHistoricalCopy(row)] : [];
+          if (row?.on_site) return row.state === "published" ? [withHistoricalCopy(row)] : [];
           if (latest.some(news => news.version === entry.version && news.title === entry.title)) return [];
           return [{ ...entry,id:"v" + entry.version,published_at:entry.date,images:[],
             body:entry.body.split("\n\n[История обновлений RPM]")[0] }];

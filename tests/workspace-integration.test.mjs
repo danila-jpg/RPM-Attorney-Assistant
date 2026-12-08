@@ -2278,6 +2278,12 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     assert.equal((await put({ ...news,state:"archived",versionAt:String((await readNews()).revision) })).status,200);
     assert.doesNotMatch((await send("/updates")).data,/Community News Fixture/u);
     assert.equal((await send(path + "/discord/history",{ ...ownerOptions,method:"POST",body:{} })).status,409);
+    await query(`INSERT INTO rpm_news(id,title,body,category,version,origin,origin_key,state,on_discord,published_at)
+      VALUES($1,'Discord-only fixture','Fixture','release','0.9.0','history','history:0.9.0','published',true,'2026-11-28')`,
+    [randomUUID()]);
+    const historyHtml = (await send("/updates")).data;
+    assert.match(historyHtml,/<h2>RPM Legal CRM 2\.0<\/h2>/u);
+    assert.doesNotMatch(historyHtml,/Discord-only fixture/u);
 
     const newsBrowser = process.env.RPM_NEWS_TEST_BROWSER || process.env.WORKSPACE_TEST_BROWSER;
     if (newsBrowser) {
