@@ -43,6 +43,7 @@
           required autocomplete="current-password" maxlength="72">
       </div>
       <button class="submit primary" type="submit">Войти</button>
+      <a class="discord-sign-in" id="discordSignIn" href="/api/customer/discord/login" hidden>Войти через Discord</a>
     </form>
 
     <form id="registerForm" method="post" action="/api/customer/register" aria-describedby="message" hidden>
@@ -92,5 +93,6 @@
     <div id="publicPlanCards" aria-live="polite">Загрузка тарифов…</div>
   </section>
   <script type="module" src="/app/sign-in.js"></script>
+  <link rel="stylesheet" href="/app/discord-account.css">
 </body>
 </html>

@@ -75,6 +75,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 .account-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.account-summary dd{margin:4px 0;font-weight:650;overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="/password-visibility.css">
+<link rel="stylesheet" href="/app/discord-account.css">
 <script defer src="/password-visibility.js"></script>
 <link rel="stylesheet" href="/release-celebration.css">
 <link rel="stylesheet" href="/site/community.css">
@@ -92,6 +93,7 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 <nav class="account-nav" aria-label="Личный кабинет">
   <a class="workspace-link" href="#overview">Обзор</a>
   <a class="workspace-link" href="#profileForm">Мой профиль</a>
+  <a class="workspace-link" href="#linkedAccounts">Связанные аккаунты</a>
   <a class="workspace-link" href="#releaseRewards">Награды</a>
   <a class="workspace-link" href="#appearanceSettings">Персонализация</a>
   <a class="workspace-link" href="#accountLicense">Подписка</a>
@@ -126,6 +128,54 @@ main :is(form,section,input)[id]{scroll-margin-top:16px}
 </form><div id="profileMessage" class="message"></div>
 </section>
 <section class="support-section" id="appearancePanel"><h2>Персонализация</h2><div id="appearanceSettings" class="appearance"></div></section>
+<section class="support-section discord-account" id="linkedAccounts">
+  <h2>Связанные аккаунты</h2>
+  <div class="discord-profile">
+    <span class="discord-avatar"><img data-discord="avatar" alt="" width="56" height="56" hidden><span aria-hidden="true">D</span></span>
+    <div><h3 data-discord="name">Discord</h3><p data-discord="connection">Проверяем подключение…</p></div>
+  </div>
+  <dl class="discord-facts" data-discord="facts" hidden>
+    <div><dt>Дата подключения</dt><dd data-discord="linked"></dd></div>
+    <div><dt>Подписка</dt><dd data-discord="access"></dd></div>
+    <div><dt>Время до окончания</dt><dd data-discord="remaining"></dd></div>
+    <div><dt>Discord-роли</dt><dd data-discord="roles"></dd></div>
+    <div><dt>Личные сообщения</dt><dd data-discord="dm"></dd></div>
+  </dl>
+  <p data-discord="privacy" hidden>Discord отклонил личное сообщение. Проверьте конфиденциальность личных сообщений для сервера RPM и отправьте себе тест.</p>
+  <p data-discord="invite" hidden><a href="https://discord.gg/GHCx6uRtM" target="_blank" rel="noopener noreferrer">Присоединиться к серверу RPM в Discord</a></p>
+  <form data-discord="preferences" class="discord-preferences" hidden>
+    <fieldset><legend>Личные уведомления от бота</legend>
+      <label><input type="checkbox" name="enabled"> Получать личные сообщения</label>
+      <div class="discord-category-grid">
+        <label><input type="checkbox" name="category" value="connection"> Подключение и отключение</label>
+        <label><input type="checkbox" name="category" value="subscription"> Оплата и подписка</label>
+        <label><input type="checkbox" name="category" value="awards"> Награды</label>
+        <label><input type="checkbox" name="category" value="support"> Поддержка</label>
+        <label><input type="checkbox" name="category" value="security"> Безопасность</label>
+      </div>
+    </fieldset>
+    <button class="secondary" type="submit">Сохранить настройки</button>
+  </form>
+  <div class="discord-actions">
+    <button class="primary" data-discord="link" type="button" hidden>Подключить Discord</button>
+    <button class="secondary" data-discord="check" type="button">Проверить подключение</button>
+    <button class="secondary" data-discord="test" type="button" hidden>Отправить мне тестовое сообщение</button>
+    <button class="secondary" data-discord="sync" type="button" hidden>Синхронизировать роли</button>
+    <button class="danger" data-discord="unlink" type="button" hidden>Отключить Discord</button>
+  </div>
+  <p data-discord="feedback" role="status"></p>
+  <dialog data-discord="confirm" class="discord-confirm">
+    <form method="dialog" class="profile-form">
+      <h3 class="wide" data-discord="confirm-title"></h3>
+      <label class="wide">Пароль RPM<input name="password" type="password" autocomplete="current-password" maxlength="72" required></label>
+      <label class="wide" data-discord="opt-in"><input name="optIn" type="checkbox"> Получать личные уведомления в Discord</label>
+      <p class="wide" data-discord="confirm-feedback" role="status"></p>
+      <div class="wide discord-actions"><button type="submit" class="primary">Подтвердить</button>
+        <button type="button" data-discord="cancel" class="secondary">Отмена</button></div>
+    </form>
+  </dialog>
+</section>
+<script type="module" src="/app/discord-account.js"></script>
 <section class="support-section" id="securityPanel">
 <h2>Изменить пароль</h2><form id="passwordForm" method="post" action="/api/customer/password" class="profile-form"><label>Текущий пароль<input id="currentPassword" name="current_password" type="password" autocomplete="current-password" required></label><label>Новый пароль (от 12 символов)<input id="newPassword" name="new_password" type="password" autocomplete="new-password" minlength="12" required></label><div class="wide"><button type="submit">Изменить пароль</button></div></form><div id="passwordMessage" class="message"></div></section>
 

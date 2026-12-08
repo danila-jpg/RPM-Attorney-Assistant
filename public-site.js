@@ -13,10 +13,11 @@ const policy = [
   "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:"
 ];
 
-function contentSecurityPolicy({ nonce, workspace = false, newsImages = false } = {}) {
+function contentSecurityPolicy({ nonce, workspace = false, newsImages = false, discordAvatar = false } = {}) {
   const scripts = ["'self'"];
   if (nonce) scripts.push("'nonce-" + nonce + "'");
-  return [...policy.map(rule => newsImages && rule.startsWith("img-src ") ? rule + " https:" : rule), "script-src " + scripts.join(" "), "script-src-attr 'none'",
+  return [...policy.map(rule => rule.startsWith("img-src ") ? rule + (newsImages ? " https:" :
+    discordAvatar ? " https://cdn.discordapp.com" : "") : rule), "script-src " + scripts.join(" "), "script-src-attr 'none'",
     workspace ? "frame-src 'self' blob:" : "frame-src 'none'"].join("; ");
 }
 
@@ -35,7 +36,7 @@ export function browserSecurity(req, res, next) {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), geolocation=(), microphone=(self)",
-    "Content-Security-Policy": contentSecurityPolicy()
+    "Content-Security-Policy": contentSecurityPolicy({ discordAvatar:req.path === "/app/account.html" })
   });
   if (process.env.RENDER_GIT_COMMIT) res.set("X-RPM-Revision", process.env.RENDER_GIT_COMMIT);
   const safe = ["GET", "HEAD", "OPTIONS"].includes(req.method);

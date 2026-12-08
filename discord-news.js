@@ -227,7 +227,7 @@ export async function runDiscordJob(pool, channel, botId, owner, canReadHistory 
   });
 }
 
-export function createDiscordNews(pool, env = process.env) {
+export function createDiscordNews(pool, env = process.env, accounts) {
   const { DISCORD_BOT_TOKEN: token, DISCORD_GUILD_ID: guildId, DISCORD_NEWS_CHANNEL_ID: channelId,
     DISCORD_OWNER_USER_ID: owner, DISCORD_TEST_CHANNEL_ID: testId } = env;
   const enabled = env.DISCORD_SYNC_ENABLED === "true";
@@ -260,12 +260,12 @@ export function createDiscordNews(pool, env = process.env) {
   }
 
   async function archiveDeleted(message) {
-    if (message.guildId !== guildId || message.channelId !== channelId || !(await settings(pool)).enabled) return;
+    if (!enabled || message.guildId !== guildId || message.channelId !== channelId || !(await settings(pool)).enabled) return;
     return archiveDiscordMessage(pool,message);
   }
 
   async function command(interaction) {
-    if (!interaction.isChatInputCommand() || interaction.commandName !== "news" ||
+    if (!enabled || !configured || !interaction.isChatInputCommand() || interaction.commandName !== "news" ||
         interaction.guildId !== guildId) return;
     if (interaction.channelId !== channelId) return interaction.reply({
       content:"Команда доступна в канале новостей.",flags:MessageFlags.Ephemeral
@@ -369,10 +369,12 @@ export function createDiscordNews(pool, env = process.env) {
     client.on(Events.MessageBulkDelete,messages => {
       for (const message of messages.values()) archiveDeleted(message).catch(report);
     });
-    client.on(Events.InteractionCreate,interaction => command(interaction).catch(error => {
+    client.on(Events.InteractionCreate,interaction => (interaction.isChatInputCommand() && interaction.commandName !== "news"
+      ? accounts?.command(interaction) || Promise.resolve() : command(interaction)).catch(error => {
       report(error);
       if (interaction.deferred && !interaction.replied) {
-        return interaction.editReply("Публикация не подтверждена. Проверьте раздел новостей.").catch(report);
+        return interaction.editReply(interaction.commandName === "news"
+          ? "Публикация не подтверждена. Проверьте раздел новостей." : "Данные временно недоступны.").catch(report);
       }
     }));
     const ready = AbortSignal.timeout(30000);
@@ -381,20 +383,41 @@ export function createDiscordNews(pool, env = process.env) {
   }
 
   async function start() {
-    if (!enabled || !configured || stopped) return;
+    const newsEnabled = enabled && configured;
+    const accountsEnabled = accounts?.gateway && token && snowflake(guildId);
+    if ((!newsEnabled && !accountsEnabled) || stopped) return;
     try {
       try {
-        await connect(wantsContent);
+        await connect(newsEnabled && wantsContent);
       } catch (error) {
         await client.destroy();
         if (!wantsContent || !/4014|disallowed intents/iu.test(String(error.message))) throw error;
         await connect(false);
       }
-      channel = await getChannel(channelId);
-      await registerCommand();
       connectionError = null;
-      timer = setInterval(tick,15000).unref();
-      void tick();
+      let nextNewsCheck = 0;
+      const connectNews = async () => {
+        nextNewsCheck = Date.now()+60000;
+        try {
+          channel = await getChannel(channelId);
+          await registerCommand();
+          connectionError = null;
+        } catch (error) {
+          channel = null;
+          if (!accountsEnabled) throw error;
+          connectionError = failureCode(error);
+          report(error);
+        }
+      };
+      if (newsEnabled) await connectNews();
+      if (accountsEnabled) await accounts.register(client).catch(report);
+      const work = () => {
+        if (newsEnabled && channel) void tick();
+        else if (newsEnabled && client.isReady() && Date.now() >= nextNewsCheck) void connectNews().catch(report);
+        if (accountsEnabled) void accounts.tick(client);
+      };
+      timer = setInterval(work,15000).unref();
+      work();
     } catch (error) {
       connectionError = failureCode(error);
       report(error);

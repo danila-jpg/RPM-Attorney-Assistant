@@ -1,6 +1,6 @@
 ﻿const accountNavigation = document.querySelector(".account-nav");
 const accountSections = new Map([
-  ["overview", "overview"], ["profileForm", "profilePanel"], ["appearanceSettings", "appearancePanel"],
+  ["overview", "overview"], ["profileForm", "profilePanel"], ["linkedAccounts", "linkedAccounts"], ["appearanceSettings", "appearancePanel"],
   ["accountLicense", "accountLicense"], ["renewalSection", "renewalSection"], ["casesSection", "casesSection"],
   ["releaseRewards", "releaseRewards"], ["devices", "devicesPanel"], ["passwordForm", "securityPanel"], ["supportSection", "supportSection"]
 ]);

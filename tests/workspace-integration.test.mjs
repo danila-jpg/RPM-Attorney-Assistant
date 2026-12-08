@@ -2313,6 +2313,16 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         await editor.getByRole("button",{ name:"Предпросмотр",exact:true }).click();
         await editor.locator('[data-news="preview"] strong').filter({hasText:"preview"}).waitFor();
         await page.locator('a[data-section="discordIntegration"]').click();
+        await page.locator('[data-discord-value="overview"]').getByText("Подключено покупателей",{exact:true}).waitFor();
+        if (process.env.RPM_DISCORD_ARTIFACTS) {
+          await page.setViewportSize({ width:1366,height:900 });
+          await page.evaluate(async () => (await import("/appearance.js")).applyAppearance({ theme:"quantum-purple" }));
+          await page.locator("#discordIntegration").screenshot({
+            path:resolve(process.env.RPM_DISCORD_ARTIFACTS,"owner-discord.png")
+          });
+          await page.setViewportSize({ width:390,height:844 });
+        }
+        await page.locator('[data-discord-tab="news"]').click();
         await page.locator("#discordIntegration [data-news=status]").filter({hasText:/Синхронизация отключена/u}).waitFor();
         await page.locator('a[data-section="releaseEvent"]').click();
         await page.locator("#releaseEventStats").filter({hasText:/Наград выдано — \d+ · Поздравление открыли — \d+/u}).waitFor();

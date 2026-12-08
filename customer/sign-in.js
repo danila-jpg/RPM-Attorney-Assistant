@@ -3,6 +3,7 @@ const registerTab = document.getElementById("registerTab");
 const loginForm = document.getElementById("loginForm");
 const registerForm = document.getElementById("registerForm");
 const message = document.getElementById("message");
+const discordSignIn = document.getElementById("discordSignIn");
 
 function showMessage(text) {
   message.textContent = text;
@@ -19,6 +20,17 @@ function switchTab(register) {
 
 loginTab.addEventListener("click", () => switchTab(false));
 registerTab.addEventListener("click", () => switchTab(true));
+
+const discordResult = new URLSearchParams(location.search).get("discord");
+if (discordResult) {
+  showMessage(discordResult === "devices"
+    ? "Достигнут лимит двух устройств. Обратитесь в поддержку."
+    : "Вход через Discord не выполнен. Войдите по паролю RPM и проверьте привязку.");
+  history.replaceState(null,"",location.pathname);
+}
+fetch("/api/customer/discord/available").then(response => response.json()).then(({ enabled }) => {
+  discordSignIn.hidden = !enabled;
+}).catch(() => {});
 
 async function sendForm(form, endpoint) {
   const button = form.querySelector("button[type=submit]");

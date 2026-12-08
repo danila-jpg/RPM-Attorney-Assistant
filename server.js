@@ -29,6 +29,8 @@ import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement 
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
 import { referenceTerms } from "./reference-search.js";
 import { createDiscordNews } from "./discord-news.js";
+import { createDiscordAccountBot } from "./discord-account-bot.js";
+import { registerDiscordAccountOwner } from "./discord-account-owner.js";
 import { registerNewsRoutes } from "./news-routes.js";
 import { registerPublicSite, browserSecurity, sendProtectedPage, sendSiteError } from "./public-site.js";
 import { registerReleaseRoutes } from "./public-release.js";
@@ -253,7 +255,7 @@ const limitBasicFailures = requestLimit(pool, "basic:failures", 20, 15 * 60_000)
 async function requireAuth(req, res, next) {
   if (["GET", "HEAD"].includes(req.method) && /^\/api\/public\/(?:community|status)\/?$/i.test(req.path)) return next();
   // Администраторская сессия: роль и устройство перепроверяются в БД.
-  if (req.session?.userId && req.session?.deviceId) {
+  if (req.session?.userId && req.session?.deviceId && !req.session.discordLinkId) {
     const tokens = deviceTokensFromRequest(req);
     if (tokens.length) {
       try {
@@ -438,6 +440,18 @@ app.use(session({
   }
 }));
 
+app.use(async (req,res,next) => {
+  if (!req.session?.discordLinkId) return next();
+  const { rowCount } = await pool.query("SELECT 1 FROM rpm_discord_accounts WHERE id=$1 AND user_id=$2",
+    [req.session.discordLinkId,req.session.userId]);
+  if (rowCount) return next();
+  req.session.destroy(error => {
+    if (error) return next(error);
+    res.clearCookie("rpm.sid",{ httpOnly:true,secure:req.secure,sameSite:"lax",path:"/" });
+    if (req.path.startsWith("/api/")) return res.sendStatus(401);
+    return res.redirect(303,"/app/");
+  });
+});
 registerCustomerAuth(app, pool);
 registerSubscriptionCatalog(app, pool);
 
@@ -468,8 +482,9 @@ function requireOwner(req, res, next) {
   return res.status(403).json({ success: false, message: "Доступ запрещён." });
 }
 
-const discordNews = createDiscordNews(pool);
+const discordNews = createDiscordNews(pool,process.env,createDiscordAccountBot(pool));
 registerNewsRoutes(app, pool, discordNews, requireOwner);
+registerDiscordAccountOwner(app,pool,requireOwner);
 registerPlanManagement(app, pool, requireOwner);
 const geminiAvailability = registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
 registerReleaseEventOwner(app, pool);

@@ -316,6 +316,19 @@
 </section>
 <section class="section" id="discordIntegration" hidden>
   <h2>Discord-интеграция</h2>
+  <div class="partner-actions discord-tabs" aria-label="Разделы Discord">
+    <button class="secondary" type="button" data-discord-tab="overview" aria-pressed="true">Обзор</button>
+    <button class="secondary" type="button" data-discord-tab="news" aria-pressed="false">Новости</button>
+    <button class="secondary" type="button" data-discord-tab="accounts" aria-pressed="false">Связанные аккаунты</button>
+    <button class="secondary" type="button" data-discord-tab="roles" aria-pressed="false">Роли</button>
+    <button class="secondary" type="button" data-discord-tab="notifications" aria-pressed="false">Уведомления</button>
+    <button class="secondary" type="button" data-discord-tab="commands" aria-pressed="false">Команды бота</button>
+    <button class="secondary" type="button" data-discord-tab="log" aria-pressed="false">Журнал синхронизации</button>
+    <button class="secondary" type="button" data-discord-tab="oauth" aria-pressed="false">Настройки OAuth2</button>
+  </div>
+  <div data-discord-pane="overview"><dl class="discord-owner-metrics" data-discord-value="overview"></dl></div>
+  <div data-discord-pane="news" hidden>
+  <a href="#communityNews">Открыть редактор публичных новостей</a>
   <p data-news="status" role="status">Загрузка состояния…</p>
   <label>Discord User ID редакторов, по одному на строку <textarea data-news="editors" rows="4"></textarea></label>
   <div class="partner-actions">
@@ -327,8 +340,42 @@
     <button data-news="toggle" type="button" class="secondary">Отключить интеграцию</button>
   </div>
   <p data-news="feedback" role="status"></p>
+  </div>
+  <div data-discord-pane="accounts" hidden>
+    <ul data-discord-value="accounts"></ul>
+    <form class="form" data-discord-form="partner">
+      <label>Логин покупателя<input name="username" required maxlength="64"></label>
+      <label>ID подтверждённого партнёра<input name="partnerId" inputmode="numeric" pattern="[0-9]+"></label>
+      <div class="wide"><button type="submit" class="secondary">Сохранить привязку партнёра</button></div>
+    </form>
+    <p>Пустой ID удаляет связь с партнёром. Запись и выплаты партнёра сохраняются.</p>
+  </div>
+  <div data-discord-pane="roles" hidden>
+    <form class="form" data-discord-form="roles">
+      <label>Verified<input name="verified" inputmode="numeric" pattern="[0-9]+"></label>
+      <label>Customer<input name="customer" inputmode="numeric" pattern="[0-9]+"></label>
+      <label>Beta Tester — Founding Member<input name="beta_tester" inputmode="numeric" pattern="[0-9]+"></label>
+      <label>Partner<input name="partner" inputmode="numeric" pattern="[0-9]+"></label>
+      <div class="wide"><button type="submit" class="secondary">Сохранить роли</button></div>
+    </form>
+    <ul data-discord-value="roles"></ul>
+  </div>
+  <div data-discord-pane="notifications" hidden>
+    <ul data-discord-value="queue"></ul>
+    <form class="form" data-discord-form="notifications">
+      <label class="wide">Интервалы до окончания, в минутах через запятую<input name="reminders" placeholder="10080, 4320, 1440, 60"></label>
+      <label>Тип сообщения<select name="kind"></select></label>
+      <label class="wide">Текст сообщения<textarea name="template" maxlength="1000" rows="4"></textarea></label>
+      <div class="wide"><button type="submit" class="secondary">Сохранить уведомления</button></div>
+    </form>
+  </div>
+  <div data-discord-pane="commands" hidden><ul data-discord-value="commands"></ul></div>
+  <div data-discord-pane="log" hidden><ul data-discord-value="log"></ul></div>
+  <div data-discord-pane="oauth" hidden><dl class="discord-owner-metrics" data-discord-value="oauth"></dl></div>
+  <p data-discord-value="feedback" role="status"></p>
 </section>
 <script type="module" src="/owner-community-news.js"></script>
+<script type="module" src="/owner-discord-accounts.js"></script>
 <section class="section"><h2>История выплат</h2><div class="table-wrap"><table><thead><tr><th>Дата</th><th>Партнёр</th><th>Промокод</th><th>Игровой счёт</th><th>Сумма</th><th>Примечание</th></tr></thead><tbody id="payouts"><tr><td colspan="6" class="empty">Загрузка…</td></tr></tbody></table></div></section>
 <section class="section"><h2>Журнал действий владельца</h2><div class="table-wrap"><table><thead><tr><th>Дата</th><th>Действие</th><th>Объект</th><th>ID</th><th>Подробности</th></tr></thead><tbody id="audit"><tr><td colspan="5" class="empty">Загрузка…</td></tr></tbody></table></div></section>
 <div class="notice" id="globalMessage"></div>

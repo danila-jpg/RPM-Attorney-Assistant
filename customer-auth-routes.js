@@ -3,6 +3,7 @@ import { appearanceRevision, saveAppearance } from "./appearance.js";
 import { normalizePlanCode } from "./subscription-plans.js";
 import { requestLimit } from "./request-limits.js";
 import { deviceTokensFromRequest } from "./device-cookies.js";
+import { registerDiscordAccounts } from "./discord-account-routes.js";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -23,7 +24,7 @@ export async function destroyLoginSession(req, res, { clearDevice = true } = {})
 
 import { registerReleaseCelebration } from "./release-celebration.js";
 
-export default function registerCustomerAuth(app, pool) {
+export default function registerCustomerAuth(app, pool, discordOptions = {}) {
   const hashInvite = (code) =>
     createHash("sha256").update(code).digest("hex");
 
@@ -119,7 +120,7 @@ export default function registerCustomerAuth(app, pool) {
     }
   };
 
-  const saveSession = (req, res, user, deviceId) => {
+  const saveSession = (req, res, user, deviceId, options = {}) => {
     req.session.regenerate((error) => {
       if (error) {
         console.error("Session regeneration failed:", error.code || error.name);
@@ -130,6 +131,7 @@ export default function registerCustomerAuth(app, pool) {
       req.session.username = user.username;
       req.session.role = user.role || "customer";
       req.session.deviceId = String(deviceId);
+      if (options.discordLinkId) req.session.discordLinkId = options.discordLinkId;
 
       req.session.save(async (saveError) => {
         if (saveError) {
@@ -138,6 +140,7 @@ export default function registerCustomerAuth(app, pool) {
         }
 
         if (user.role === "admin") await recordAdminAuth(pool, user.id, "Вход");
+        if (options.redirect) return res.redirect(303,options.redirect);
         res.json({ success: true });
       });
     });
@@ -762,6 +765,7 @@ app.post("/api/customer/login", limitLogin, requireJson, limitAccount, async (re
   };
 
   registerReleaseCelebration(app, pool, (req, res) => checkCustomerDevice(req, res, true));
+  registerDiscordAccounts(app,pool,{ ...discordOptions,checkDevice:checkCustomerDevice,registerDevice,saveSession });
 
   app.get("/api/customer/profile", async (req, res) => {
     try {
