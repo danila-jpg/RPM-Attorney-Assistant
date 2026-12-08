@@ -1,5 +1,6 @@
 import { themes, defaultPreferences } from "../public/theme-catalog.js";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import { legalSchema } from "../legal-engine.js";
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
@@ -2244,6 +2245,63 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal((await attempt("fixture-ip-" + n, "192.0.2.90")).status, 401);
     }
     assert.equal((await attempt("fixture-ip-last", "192.0.2.90")).status, 429);
+  });
+  await t.test("public news, private drafts, owner role and explicit buyer delivery",async () => {
+    const path = "/api/owner/community-news";
+    const id = randomUUID();
+    const headers = [["Origin",origin]];
+    const ownerOptions = { cookie:owner.cookie,headers };
+    const news = { title:"Community News Fixture",body:"**public text** <img onerror=alert(1)>",
+      version:"0.13.0",category:"community",images:["https://example.test/public.png"],
+      site:true,discord:false,notice:false,versionAt:null,state:"draft" };
+    const put = (body,options = ownerOptions) => send(path + "/items/" + id,{ ...options,method:"PUT",body });
+    const readNews = async () => (await send(path,ownerOptions)).data.rows.find(row => row.id === id);
+    assert.equal((await send(path)).status,401);
+    assert.equal((await send(path,{ cookie:customerAgain.cookie })).status,403);
+    assert.equal((await put(news,{ cookie:owner.cookie })).status,403);
+    assert.equal((await put(news)).status,200);
+    assert.doesNotMatch((await send("/updates")).data,/Community News Fixture/u);
+    assert.equal((await put({ ...news,state:"published",versionAt:String((await readNews()).revision) })).status,200);
+    const response = await fetch(origin + "/updates");
+    const html = await response.text();
+    assert.match(html,/<strong>public text<\/strong>/u);
+    assert.doesNotMatch(html,/<img onerror/u);
+    assert.match(response.headers.get("content-security-policy"),/img-src[^;]*https:/u);
+    const notice = async () => (await query("SELECT count(*)::int AS total FROM rpm_workspace_announcement_recipients WHERE announcement_id=$1",[id])).rows[0].total;
+    assert.equal(await notice(),0);
+    const publishWithNotice = async () => put({ ...news,state:"published",notice:true,versionAt:String((await readNews()).revision) });
+    assert.equal((await publishWithNotice()).status,200);
+    const delivered = await notice();
+    assert.ok(delivered > 0);
+    assert.equal((await publishWithNotice()).status,200);
+    assert.equal(await notice(),delivered);
+    assert.equal((await put({ ...news,state:"archived",versionAt:String((await readNews()).revision) })).status,200);
+    assert.doesNotMatch((await send("/updates")).data,/Community News Fixture/u);
+    assert.equal((await send(path + "/discord/history",{ ...ownerOptions,method:"POST",body:{} })).status,409);
+
+    const newsBrowser = process.env.RPM_NEWS_TEST_BROWSER || process.env.WORKSPACE_TEST_BROWSER;
+    if (newsBrowser) {
+      const { chromium } = await import(new URL("playwright-core/index.mjs",testTools));
+      const browser = await chromium.launch({ executablePath:newsBrowser,headless:true });
+      try {
+        const context = await browser.newContext({ viewport:{ width:390,height:844 } });
+        const cookies = owner.cookie.split("; ").map(pair => {
+          const index = pair.indexOf("=");
+          return { name:pair.slice(0,index),value:pair.slice(index + 1),url:origin };
+        });
+        await context.addCookies(cookies);
+        const page = await context.newPage();
+        await page.goto(origin + "/owner#communityNews");
+        const editor = page.locator("#communityNews");
+        await editor.locator('select[name="category"] option[value="community"]').waitFor({ state:"attached" });
+        await editor.locator('input[name="title"]').fill("Browser fixture");
+        await editor.locator('textarea[name="body"]').fill("**preview**");
+        await editor.getByRole("button",{ name:"Предпросмотр",exact:true }).click();
+        await editor.locator('[data-news="preview"] strong').filter({hasText:"preview"}).waitFor();
+        await page.locator('a[data-section="discordIntegration"]').click();
+        await page.locator("#discordIntegration [data-news=status]").filter({hasText:/Синхронизация отключена/u}).waitFor();
+      } finally { await browser.close(); }
+    }
   });
   await t.test("official release awards, account isolation and a single broadcast", async () => {
     const ownerPath = "/api/owner/release-event";

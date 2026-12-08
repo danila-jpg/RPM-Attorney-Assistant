@@ -16,6 +16,7 @@ const groups = [
     ["admins","Администраторы","♙","adminMessage"],["support","Поддержка","□",null,"/index.html?tab=support"]
   ]],
   ["Контент",[
+    ["communityNews","Публичные новости","◇","communityNews"],
     ["workspaceAnnouncements","Уведомления","✦","workspaceAnnouncements"],
     ["normativeSources","Нормативная база","§","normativeSources"],
     ["governmentEditions","Документы Мэрии","▤","governmentEditions"],
@@ -23,6 +24,7 @@ const groups = [
     ["ownerHelpMetrics","Центр помощи","?","ownerHelpMetrics"]
   ]],
   ["Система",[
+    ["discordIntegration","Discord-интеграция","↗","discordIntegration"],
     ["aiSettings","Настройки ИИ","⚙","aiSettings"],
     ["releaseEvent","Событие релиза","✦","releaseEvent"],
     ["publicRelease","Публичный сайт","◇","publicRelease"],

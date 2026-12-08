@@ -28,6 +28,8 @@ import { registerHelp } from "./help-routes.js";
 import { normalizePlanCode, registerSubscriptionCatalog, registerPlanManagement } from "./subscription-plans.js";
 import { revisionInfo, compareRevisions, selectRevision } from "./law-revisions.js";
 import { referenceTerms } from "./reference-search.js";
+import { createDiscordNews } from "./discord-news.js";
+import { registerNewsRoutes } from "./news-routes.js";
 import { registerPublicSite, browserSecurity, sendProtectedPage, sendSiteError } from "./public-site.js";
 import { registerReleaseRoutes } from "./public-release.js";
 import { registerReleaseEventOwner } from "./release-celebration.js";
@@ -413,7 +415,7 @@ if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 64) {
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 app.use(browserSecurity);
-registerPublicSite(app, __dirname);
+registerPublicSite(app, __dirname, pool);
 
 app.use(express.json({ limit: "5mb" }));
 
@@ -466,6 +468,8 @@ function requireOwner(req, res, next) {
   return res.status(403).json({ success: false, message: "Доступ запрещён." });
 }
 
+const discordNews = createDiscordNews(pool);
+registerNewsRoutes(app, pool, discordNews, requireOwner);
 registerPlanManagement(app, pool, requireOwner);
 const geminiAvailability = registerGeminiSettings(app, { pool, client, model: MODEL, requireOwner });
 registerReleaseEventOwner(app, pool);
@@ -493,7 +497,7 @@ app.use("/api/admin", requireAdmin);
 app.get("/owner", requireOwner, async (req, res) => {
   const html = await fs.readFile(path.join(__dirname, "private", "owner.html"), "utf8");
   const revision = encodeURIComponent(process.env.RENDER_GIT_COMMIT || "local");
-  sendProtectedPage(res, html.replace("OWNER_RELEASE_REVISION", revision));
+  sendProtectedPage(res, html.replace("OWNER_RELEASE_REVISION", revision), { newsImages:true });
 });
 
 async function writeOwnerAudit(req, action, entityType, entityId, details = {}) {
@@ -3725,6 +3729,7 @@ if (process.env.RENDER === "true" || process.env.RPM_MIGRATE_WORKSPACE === "1") 
 }
 
 export const server = app.listen({ port: Number(PORT), host: process.env.HOST || undefined }, async () => {
+  void discordNews.start();
   console.log("RPM Attorney Assistant запущен:");
   console.log(`http://${process.env.HOST || "localhost"}:${server.address().port}`);
   console.log("Модель:", MODEL);
@@ -3737,3 +3742,5 @@ export const server = app.listen({ port: Number(PORT), host: process.env.HOST ||
     console.error("Ошибка подключения к PostgreSQL:", error);
   }
 });
+
+server.once("close", () => { void discordNews.stop(); });

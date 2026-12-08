@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { renderNews } from "./news-content.js";
 import { defaultDiscord } from "./public-release.js";
 
 const origin = "https://rpm-attorney-assistant.onrender.com";
@@ -11,19 +12,19 @@ const policy = [
   "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:"
 ];
 
-function contentSecurityPolicy({ nonce, workspace = false } = {}) {
+function contentSecurityPolicy({ nonce, workspace = false, newsImages = false } = {}) {
   const scripts = ["'self'"];
   if (nonce) scripts.push("'nonce-" + nonce + "'");
-  return [...policy, "script-src " + scripts.join(" "), "script-src-attr 'none'",
+  return [...policy.map(rule => newsImages && rule.startsWith("img-src ") ? rule + " https:" : rule), "script-src " + scripts.join(" "), "script-src-attr 'none'",
     workspace ? "frame-src 'self' blob:" : "frame-src 'none'"].join("; ");
 }
 
-export function sendProtectedPage(res, html) {
+export function sendProtectedPage(res, html, { newsImages = false } = {}) {
   const nonce = randomBytes(24).toString("base64");
   const body = html.replace(/<script(?=[\s>])/gu, '<script nonce="' + nonce + '"');
   return res.set({
     "Cache-Control": "no-store",
-    "Content-Security-Policy": contentSecurityPolicy({ nonce, workspace: true })
+    "Content-Security-Policy": contentSecurityPolicy({ nonce, workspace: true, newsImages })
   }).type("html").send(body);
 }
 
@@ -187,7 +188,7 @@ export function sendSiteError(res, status) {
     '<p>' + message + '</p><p><a href="/status">Статус системы</a></p>', "/error"));
 }
 
-export function registerPublicSite(app, root) {
+export function registerPublicSite(app, root, pool) {
   const directory = path.join(root, "site");
   app.use(["/app", "/admin-login"], (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -212,6 +213,20 @@ export function registerPublicSite(app, root) {
     res.type("html").send(page("RPM Attorney Assistant", landing, "/"));
   });
   for (const [pathname, [title, body]] of Object.entries(pages)) {
-    app.get(pathname, (req, res) => res.type("html").send(page(title, body + (communityPages.has(pathname) ? community : ""), pathname)));
+    app.get(pathname, async (_req, res) => {
+      let news = "";
+      if (pathname === "/updates" && pool) {
+        const { rows } = await pool.query(`SELECT id,title,body,category,version,images,published_at FROM rpm_news
+          WHERE state='published' AND on_site ORDER BY published_at DESC,id DESC LIMIT 200`).catch(error => {
+          if (error.code !== "42P01") throw error;
+          return { rows: [] };
+        });
+        if (rows.length) {
+          res.set("Content-Security-Policy",contentSecurityPolicy({ newsImages:true }));
+          news = rows.map(renderNews).join("");
+        }
+      }
+      res.type("html").send(page(title, news + body + (communityPages.has(pathname) ? community : ""), pathname));
+    });
   }
 }
