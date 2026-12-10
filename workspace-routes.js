@@ -200,7 +200,10 @@ export default function registerWorkspace(app, { pool, requireAdmin, loadLaws, l
   app.post(clientPath, saveClient(true));
   app.put(clientPath + "/:id", saveClient(false));
 
-  app.get("/admin", requireAdmin, requireSession, sendWorkspace);
+  app.get("/admin", requireAdmin, requireSession, (req, res, next) => {
+    if (req.isOwner) return res.redirect(302, "/?tab=dashboard");
+    return sendWorkspace(req, res, next);
+  });
   app.get(["/charters", "/training"], sendWorkspace);
 
   const governmentLinks = "/api/workspace/government/links";

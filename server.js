@@ -337,8 +337,11 @@ async function requireAuth(req, res, next) {
   const staffPage = /^\/(?:admin|owner)\/?$/i.test(req.path);
   const workspacePage = /^(?:\/|\/(?:index\.html|charters|training)\/?)$/i.test(req.path);
   if ((req.method === "GET" || req.method === "HEAD") && (staffPage || workspacePage)) {
-    const staffSignIn = staffPage || req.session?.role === "admin" || /^Basic /i.test(req.get("Authorization") || "");
-    return res.set("Cache-Control", "no-store").redirect(staffSignIn ? "/admin-login" : "/app/");
+    if (req.adminSessionVerified || req.isCustomer) return next();
+    const hasSignedInIdentity = req.session?.userId || /^Basic /i.test(req.get("Authorization") || "");
+    if (staffPage && !hasSignedInIdentity) return res.set("Cache-Control", "no-store").redirect("/admin-login");
+    if (workspacePage && !hasSignedInIdentity) return res.set("Cache-Control", "no-store").redirect("/app/");
+    return res.set("Cache-Control", "no-store").redirect("/admin-login");
   }
   if (/^\/api\/(?:panel|admin\/self|documents|training|workspace|live|owner\/(?:live|help)-metrics)(?:\/|$)/i.test(req.path)) {
     return res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
@@ -485,7 +488,8 @@ app.get("/api/panel/profile", async (req,res)=>{
   try {
     const result=await pool.query(`SELECT username,rp_nickname,COALESCE(display_name,rp_nickname) AS display_name,
       avatar_data,COALESCE(theme,'quantum-purple') AS theme, appearance_preferences AS preferences,
-      ${appearanceRevision} AS appearance_revision FROM rpm_users WHERE id=$1 AND status='active'`,[req.userId]);
+      ${appearanceRevision} AS appearance_revision,
+      (LOWER(username)=LOWER($2)) AS is_owner FROM rpm_users WHERE id=$1 AND status='active'`,[req.userId, OWNER_USER]);
     if(!result.rowCount) return res.status(404).json({success:false,message:"Профиль не найден."});
     res.set("Cache-Control", "no-store").json({success:true,profile:result.rows[0]});
   } catch(error) { console.error("Panel profile error:",error); res.status(500).json({success:false,message:"Не удалось загрузить профиль."}); }
@@ -497,6 +501,9 @@ app.get("/owner", requireOwner, async (req, res) => {
   const html = await fs.readFile(path.join(__dirname, "private", "owner.html"), "utf8");
   const revision = encodeURIComponent(process.env.RENDER_GIT_COMMIT || "local");
   sendProtectedPage(res, html.replaceAll("OWNER_RELEASE_REVISION", revision), { newsImages:true });
+});
+app.get("/admin", requireAdmin, (req, res) => {
+  res.redirect(302, req.isOwner ? "/?tab=dashboard" : "/?tab=admin");
 });
 
 async function writeOwnerAudit(req, action, entityType, entityId, details = {}) {
@@ -1443,7 +1450,13 @@ app.post("/api/admin/orders/:id/reject", async (req, res) => {
     });
   }
 });
-app.get(["/", "/index.html"], sendWorkspace);
+app.get(["/", "/index.html"], (req, res, next) => {
+  if (req.query.view === "public") {
+    if (!req.isOwner) return res.sendStatus(404);
+    return res.sendFile("index.html", { root: path.join(__dirname, "site") });
+  }
+  return sendWorkspace(req, res, next);
+});
 app.get("/project-rules", (_req, res) => res.sendFile("legislative.html", { root: path.join(__dirname, "private") }));
 app.get("/owner/legislative", requireOwner, (_req, res) => res.redirect("/owner#normativeSources"));
 app.use((req, res, next) => {

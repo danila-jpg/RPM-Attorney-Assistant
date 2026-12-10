@@ -802,6 +802,9 @@
     <details class="rpm-profile" id="panelProfile" hidden>
       <summary class="panel-profile" aria-label="Меню профиля"><span class="rpm-avatar" data-icon="user"><img id="panelAvatar" alt="" hidden></span><span id="panelDisplayName">Профиль</span></summary>
       <div class="rpm-profile-menu">
+        <a id="ownerAssistantLink" href="/?tab=dashboard" data-role="owner" hidden>Помощник</a>
+        <a id="ownerPanelLink" href="/owner" data-role="owner" hidden>Панель владельца</a>
+        <a id="publicSiteLink" href="/?view=public" data-role="owner" hidden>Публичный сайт</a>
         <a id="workspaceAccount" href="/app/account.html">Личный кабинет</a>
         <a id="workspaceSettings" href="/app/account.html#profileForm">Настройки</a>
         <a id="workspaceSecurity" href="/app/account.html#passwordForm">Безопасность</a>
@@ -4968,6 +4971,9 @@
       $("panelAvatar").hidden = !profile.avatar_data;
       if (profile.avatar_data) $("panelAvatar").src = profile.avatar_data;
       else $("panelAvatar").removeAttribute("src");
+      for (const sectionLink of document.querySelectorAll('[data-role="owner"]')) {
+        sectionLink.hidden = profile.is_owner !== true;
+      }
       link.hidden = false;
   }
 
