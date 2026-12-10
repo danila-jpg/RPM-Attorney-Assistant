@@ -2,7 +2,7 @@ import { isTheme } from "./public/theme-catalog.js";
 import { appearanceRevision, saveAppearance } from "./appearance.js";
 import { normalizePlanCode } from "./subscription-plans.js";
 import { requestLimit } from "./request-limits.js";
-import { deviceTokensFromRequest } from "./device-cookies.js";
+import { adminDeviceCookie, deviceTokensFromRequest } from "./device-cookies.js";
 import bcrypt from "bcryptjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -28,8 +28,9 @@ export default function registerCustomerAuth(app, pool) {
     createHash("sha256").update(code).digest("hex");
 
 
-  const registerDevice = async (userId, req, res) => {
-    const tokens = deviceTokensFromRequest(req);
+  const registerDevice = async (userId, req, res, { admin = false } = {}) => {
+    const cookieName = admin ? adminDeviceCookie(userId) : "rpm.device";
+    const tokens = deviceTokensFromRequest(req, admin ? userId : undefined);
     const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
     let token = randomBytes(32).toString("hex");
     let tokenHash = createHash("sha256").update(token).digest("hex");
@@ -45,14 +46,14 @@ export default function registerCustomerAuth(app, pool) {
       const existing = await db.query(
         `SELECT id, user_id, revoked_at, device_token_hash
          FROM rpm_devices
-         WHERE device_token_hash = ANY($1::text[])
+         WHERE device_token_hash = ANY($1::text[]) AND user_id = $2
          FOR UPDATE`,
-        [tokenHashes]
+        [tokenHashes, userId]
       );
 
-      const recognized = existing.rows.find(device =>
-        String(device.user_id) === String(userId) && !device.revoked_at
-      );
+      const recognized = tokenHashes.map(hash => existing.rows.find(device =>
+        device.device_token_hash === hash && !device.revoked_at
+      )).find(Boolean);
       if (recognized) {
         const deviceId = recognized.id;
         const matchingHash = recognized.device_token_hash;
@@ -66,7 +67,7 @@ export default function registerCustomerAuth(app, pool) {
 
         await db.query("COMMIT");
 
-        res.cookie("rpm.device", token, {
+        res.cookie(cookieName, token, {
           httpOnly: true,
           secure: req.secure,
           sameSite: "lax",
@@ -102,7 +103,7 @@ export default function registerCustomerAuth(app, pool) {
 
       await db.query("COMMIT");
 
-      res.cookie("rpm.device", token, {
+      res.cookie(cookieName, token, {
         httpOnly: true,
         secure: req.secure,
         sameSite: "lax",
@@ -316,22 +317,25 @@ export default function registerCustomerAuth(app, pool) {
     if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username) || !password || Buffer.byteLength(password, "utf8") > 72) {
       return res.status(401).json({ error: "Не удалось подтвердить аккаунт. Проверьте логин и пароль." });
     }
-    if (req.body?.confirmation !== "revoke-my-devices") {
-      return res.status(400).json({ error: "Подтвердите отзыв устройств и завершение всех сессий этого аккаунта." });
-    }
-
-    const candidate = (await pool.query(
-      `SELECT id, password_hash FROM rpm_users
-       WHERE LOWER(username)=$1 AND role='admin' AND status='active' LIMIT 1`,
-      [username]
-    )).rows[0];
-    const passwordMatches = await bcrypt.compare(password, candidate?.password_hash || await dummyPasswordHash);
-    if (!candidate || !passwordMatches) {
-      return res.status(401).json({ error: "Не удалось подтвердить аккаунт. Проверьте логин и пароль." });
+    const listing = req.body?.action === "list";
+    const deviceId = req.body?.deviceId;
+    if (!listing && (req.body?.confirmation !== "revoke-selected-device" ||
+        typeof deviceId !== "string" || !/^[1-9][0-9]{0,18}$/.test(deviceId))) {
+      return res.status(400).json({ error: "Выберите устройство и подтвердите отзыв." });
     }
 
     let db;
     try {
+      const candidate = (await pool.query(
+        `SELECT id, password_hash FROM rpm_users
+         WHERE LOWER(username)=$1 AND role='admin' AND status='active' LIMIT 1`,
+        [username]
+      )).rows[0];
+      const passwordMatches = await bcrypt.compare(password, candidate?.password_hash || await dummyPasswordHash);
+      if (!candidate || !passwordMatches) {
+        return res.status(401).json({ error: "Не удалось подтвердить аккаунт. Проверьте логин и пароль." });
+      }
+
       db = await pool.connect();
       await db.query("BEGIN");
       await db.query("SELECT pg_advisory_xact_lock($1::bigint)", [candidate.id]);
@@ -345,14 +349,28 @@ export default function registerCustomerAuth(app, pool) {
         return res.status(409).json({ error: "Данные аккаунта изменились. Повторите подтверждение." });
       }
 
+      if (listing) {
+        const devices = await db.query(
+          `SELECT id::text, device_name, created_at, last_seen_at FROM rpm_devices
+           WHERE user_id=$1 AND revoked_at IS NULL ORDER BY last_seen_at, id`,
+          [candidate.id]
+        );
+        await db.query("COMMIT");
+        return res.json({ devices: devices.rows });
+      }
+
       const devices = await db.query(
         `UPDATE rpm_devices SET revoked_at=now()
-         WHERE user_id=$1 AND revoked_at IS NULL RETURNING id`,
-        [candidate.id]
+         WHERE user_id=$1 AND id::text=$2 AND revoked_at IS NULL RETURNING id`,
+        [candidate.id, deviceId]
       );
+      if (!devices.rowCount) {
+        await db.query("ROLLBACK");
+        return res.status(409).json({ error: "Устройство уже недоступно. Обновите список устройств." });
+      }
       const sessions = await db.query(
-        "DELETE FROM rpm_sessions WHERE sess->>'userId'=$1::bigint::text RETURNING sid",
-        [candidate.id]
+        "DELETE FROM rpm_sessions WHERE sess->>'userId'=$1::bigint::text AND sess->>'deviceId'=$2",
+        [candidate.id, deviceId]
       );
       await db.query(
         `INSERT INTO rpm_admin_activity (user_id, action, result)
@@ -360,9 +378,6 @@ export default function registerCustomerAuth(app, pool) {
         [candidate.id]
       );
       await db.query("COMMIT");
-      const cookieOptions = { httpOnly: true, secure: req.secure, sameSite: "lax", path: "/" };
-      res.clearCookie("rpm.sid", cookieOptions);
-      res.clearCookie("rpm.device", cookieOptions);
       res.set("Cache-Control", "no-store").json({
         success: true,
         revokedDevices: devices.rowCount,
@@ -378,6 +393,7 @@ export default function registerCustomerAuth(app, pool) {
   });
 
   app.post("/api/admin/login", limitLogin, requireJson, limitAccount, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   const username = String(req.body?.username || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
 
@@ -402,7 +418,7 @@ export default function registerCustomerAuth(app, pool) {
       return res.status(401).json({ success: false, error: "Неверный логин или пароль." });
     }
 
-    const device = await registerDevice(user.id, req, res);
+    const device = await registerDevice(user.id, req, res, { admin: true });
     if (!device.ok) {
       return res.status(403).json({ success: false, error: "Достигнут лимит двух устройств. Откройте аккаунт с доверенного устройства и отзовите старое либо обратитесь в поддержку." });
     }

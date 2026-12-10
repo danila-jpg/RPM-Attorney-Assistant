@@ -3,6 +3,7 @@ document.getElementById("login").addEventListener("submit", async event => {
   const form = event.currentTarget;
   const button = form.querySelector('button:not([type="button"])');
   const status = document.getElementById("status");
+  if (button.disabled) return;
   button.disabled = true;
   status.textContent = "Вход…";
   try {
@@ -12,7 +13,11 @@ document.getElementById("login").addEventListener("submit", async event => {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Не удалось войти.");
-    location.assign("/admin");
+    const session = await fetch("/api/panel/permissions", { cache: "no-store" });
+    if (!session.ok) throw new Error("Сессия входа не подтверждена. Проверьте, разрешены ли cookies для этого сайта.");
+    const permissions = await session.json();
+    if (!permissions.isAdmin) throw new Error("Сессия администратора не подтверждена. Повторите вход.");
+    location.assign(permissions.isOwner ? "/owner" : "/admin");
   } catch (error) {
     status.textContent = error.message;
   } finally {

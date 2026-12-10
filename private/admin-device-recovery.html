@@ -14,12 +14,16 @@
   <a href="/" class="brand">RPM <span>ATTORNEY ASSISTANT</span></a>
   <h1>Восстановление доступа</h1>
   <section class="panel">
-    <p>Введите логин администратора и текущий пароль. После проверки будут отозваны только устройства и сессии этого аккаунта. Пароль и права аккаунта не изменятся.</p>
-    <form id="recovery" autocomplete="on">
-      <label>Логин<input name="username" autocomplete="username" required maxlength="32" value="quantummuse11"></label>
+    <p>Подтвердите аккаунт текущим паролем, чтобы увидеть зарегистрированные устройства. Затем выберите старое устройство и завершите его сессии.</p>
+    <form id="recovery" method="post" action="/api/admin/device-recovery" autocomplete="on">
+      <label>Логин<input name="username" autocomplete="username" required maxlength="32"></label>
       <label>Текущий пароль<input name="password" type="password" autocomplete="current-password" required maxlength="72"></label>
-      <label class="check-row"><input name="confirm" type="checkbox" required> Я подтверждаю отзыв всех устройств и завершение всех сессий аккаунта.</label>
-      <button class="primary" type="submit">Подтвердить и восстановить доступ</button>
+      <fieldset id="devices" hidden disabled>
+        <legend>Отзыв устройства</legend>
+        <label>Устройство<select name="deviceId" required></select></label>
+        <label class="check-row"><input name="confirm" type="checkbox" required> Я подтверждаю отзыв выбранного устройства и завершение его сессий.</label>
+      </fieldset>
+      <button class="primary" type="submit">Показать устройства</button>
     </form>
     <p id="status" class="status" role="status" aria-live="polite"></p>
   </section>

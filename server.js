@@ -254,7 +254,7 @@ async function requireAuth(req, res, next) {
   if (["GET", "HEAD"].includes(req.method) && /^\/api\/public\/(?:community|status)\/?$/i.test(req.path)) return next();
   // Администраторская сессия: роль и устройство перепроверяются в БД.
   if (req.session?.userId && req.session?.deviceId) {
-    const tokens = deviceTokensFromRequest(req);
+    const tokens = deviceTokensFromRequest(req, req.session.userId);
     if (tokens.length) {
       try {
         const tokenHashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
@@ -429,7 +429,6 @@ app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  proxy: true,
   cookie: {
     httpOnly: true,
     secure: process.env.RENDER === "true" ? true : "auto",

@@ -544,26 +544,74 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const recover = (body, headers = []) => send("/api/admin/device-recovery", {
     method: "POST", body, headers: [["Origin", origin], ...headers]
   });
-  const proof = { username: "workspace-recovery", password, confirmation: "revoke-my-devices" };
+  const proof = { username: "workspace-recovery", password, confirmation: "revoke-selected-device", deviceId: String(extraDevice.rows[0].id) };
   assert.equal((await recover({ ...proof, password: "wrong-password" })).status, 401);
   assert.equal((await recoveryState()).devices, 2);
   assert.equal((await recover({ ...proof, confirmation: "" })).status, 400);
   assert.equal((await recover(proof, [["Sec-Fetch-Site", "cross-site"]])).status, 403);
+  const recoveryDevices = await recover({ username: proof.username, password, action: "list" });
+  assert.equal(recoveryDevices.status, 200);
+  assert.equal(recoveryDevices.data.devices.length, 2);
+  assert.deepEqual(Object.keys(recoveryDevices.data.devices[0]).sort(), ["created_at", "device_name", "id", "last_seen_at"]);
   assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
+  assert.equal((await login(proof.username, password)).status, 403, "unknown browser is blocked at the two-device limit");
   const recovered = await recover(proof);
   assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
-  assert.deepEqual(recovered.data, { success: true, revokedDevices: 2, endedSessions: 2 });
-  assert.deepEqual(await recoveryState(), { devices: 0, sessions: 0 });
+  assert.deepEqual(recovered.data, { success: true, revokedDevices: 1, endedSessions: 1 });
+  assert.deepEqual(await recoveryState(), { devices: 1, sessions: 1 });
+  assert.equal((await send("/api/admin/self", { cookie: recoveryLogin.cookie })).status, 200);
+  const legacyAdminCookie = recoveryLogin.cookie.replace(`rpm.admin-device.${recoveryUserId}=`, "rpm.device=");
+  assert.equal((await send("/api/admin/self", { cookie: legacyAdminCookie })).status, 200);
   assert.equal((await send("/api/admin/self", { cookie })).status, 200, "recovery leaves other admin accounts untouched");
   const recoveryAgain = await login("workspace-recovery", password);
   assert.equal(recoveryAgain.status, 200);
-  assert.deepEqual(await recoveryState(), { devices: 1, sessions: 1 });
+  assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
+  const adminDeviceCookie = recoveryAgain.cookie.split("; ").find(value => value.startsWith(`rpm.admin-device.${recoveryUserId}=`));
+  assert.ok(adminDeviceCookie);
+  const adminLogout = await send("/api/admin/self/logout", { method: "POST", cookie: recoveryAgain.cookie });
+  assert.equal(adminLogout.status, 200);
+  assert.ok(!adminLogout.setCookies.some(value => value.startsWith(`rpm.admin-device.${recoveryUserId}=`)));
+  const customerDeviceCookie = customer.cookie.split("; ").find(value => value.startsWith("rpm.device="));
+  assert.ok(customerDeviceCookie);
+  const adminAgain = await send("/api/admin/login", {
+    method: "POST", cookie: `${adminDeviceCookie}; ${customerDeviceCookie}`,
+    body: { username: proof.username, password }
+  });
+  assert.equal(adminAgain.status, 200);
+  assert.equal((await send("/api/admin/self", { cookie: adminAgain.cookie })).status, 200);
+  assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
+
+  await t.test("owner can sign in twice in one browser and open Discord settings", {
+    skip: !process.env.WORKSPACE_TEST_BROWSER
+  }, async () => {
+    const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
+    const browser = await chromium.launch({ executablePath: process.env.WORKSPACE_TEST_BROWSER, headless: true });
+    try {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      const deviceCount = async () => (await query(
+        `SELECT count(*)::int AS count FROM rpm_devices
+         WHERE user_id=(SELECT id FROM rpm_users WHERE username='workspace-owner') AND revoked_at IS NULL`
+      )).rows[0].count;
+      const before = await deviceCount();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await page.goto(origin + "/admin-login");
+        await page.locator('[name="username"]').fill("workspace-owner");
+        await page.locator('[name="password"]').fill(password);
+        await page.getByRole("button", { name: "Войти", exact: true }).click();
+        await page.waitForURL(origin + "/owner");
+        assert.equal((await context.request.get(origin + "/api/owner/community-news")).status(), 200);
+        assert.equal(await deviceCount(), before + 1);
+        assert.equal((await context.request.post(origin + "/api/admin/self/logout", { headers: { Origin: origin } })).status(), 200);
+      }
+    } finally {
+      await browser.close();
+    }
+  });
 
   assert.equal((await send("/api/customer/profile", { method: "PUT", cookie: customer.cookie, body: {
     username: "workspace-customer", display_name: "Новое имя", rp_nickname: "Покупатель"
   } })).status, 200);
-  const customerDeviceCookie = customer.cookie.split("; ").find(value => value.startsWith("rpm.device="));
-  assert.ok(customerDeviceCookie);
   const customerLogout = await send("/api/customer/logout", { method: "POST", cookie: customer.cookie });
   assert.equal(customerLogout.status, 200);
   assert.ok(!customerLogout.setCookies.some(value => value.startsWith("rpm.device=")), "logout retains the trusted device cookie");
