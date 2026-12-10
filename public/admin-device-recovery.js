@@ -45,7 +45,7 @@ form.addEventListener("submit", async event => {
         status.textContent = "Активных устройств нет. Вы можете войти.";
         return;
       }
-      const date = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
+      const date = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "medium" });
       form.elements.deviceId.add(new Option("Выберите устройство", ""));
       for (const device of result.devices) {
         const label = device.device_name || "Устройство";
