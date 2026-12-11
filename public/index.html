@@ -1576,13 +1576,21 @@
   /* СЛОВАРЬ ТЕРМИНОВ */
 
   let glossaryTerms=[];
-  fetch("/legal-glossary.json").then(response=>response.json()).then(data=>{
-    glossaryTerms=data.terms;
-    for(const category of [...new Set(glossaryTerms.map(item=>item.category))].sort((a,b)=>a.localeCompare(b,"ru"))){
-      const option=makeElement("option","",category);option.value=category;$("glossaryCategory").appendChild(option);
-    }
-    renderGlossary();
-  }).catch(()=>{$("glossaryCount").textContent="Не удалось загрузить словарь."});
+  let glossaryLoad;
+  function loadGlossary(){
+    if(glossaryLoad)return glossaryLoad;
+    glossaryLoad=fetch("/legal-glossary.json",{signal:AbortSignal.timeout(8000)})
+      .then(response=>{if(!response.ok)throw new Error("HTTP "+response.status);return response.json()})
+      .then(data=>{
+        if(!Array.isArray(data.terms))throw new Error("Некорректный формат словаря");
+        glossaryTerms=data.terms;
+        for(const category of [...new Set(glossaryTerms.map(item=>item.category))].sort((a,b)=>a.localeCompare(b,"ru"))){
+          const option=makeElement("option","",category);option.value=category;$("glossaryCategory").appendChild(option);
+        }
+        renderGlossary();
+      }).catch(()=>{$("glossaryCount").textContent="Не удалось загрузить словарь. Повторите попытку.";glossaryLoad=null});
+    return glossaryLoad;
+  }
 
   /*
   const glossaryTerms=[
@@ -5039,6 +5047,7 @@
   }
 
   function activateTab(id){
+    if(id==="glossary")loadGlossary();
     // Исправлено: раньше здесь была ошибка if(!$ (id)).
     if(!$(id))return;
 
@@ -5182,25 +5191,26 @@
   /* ЗАПУСК */
 
   async function init(){
-    await Promise.allSettled([loadPermissions(), loadPanelProfile()]);
+    const startup = Promise.allSettled([loadPermissions(), loadPanelProfile()]);
+    await Promise.race([startup, new Promise(resolve => setTimeout(resolve, 2500))]);
     renderPoliceQuestions();
-    renderGlossary();
-
-    void checkHealth();
+    const loader = $("appLoader");
+    if (loader) loader.classList.add("hidden");
+    void startup.then(() => checkHealth()).catch(error => console.error("Workspace startup failed:", error));
     setInterval(() => {
       if (!document.hidden) void checkHealth();
     }, 60_000);
-    await Promise.allSettled([
-      loadLaws(),
-      loadCases()
-    ]);
+    requestAnimationFrame(() => Promise.allSettled([loadLaws(), loadCases()]));
+  }
+
+  init().catch(error => {
+    console.error("Workspace initialization failed:", error);
     const loader = $("appLoader");
     if (loader) {
       loader.classList.add("hidden");
+      loader.querySelector(".loader-caption").textContent = "Рабочее пространство загружено частично. Подробности в консоли.";
     }
-  }
-
-  init();
+  });
 
 </script>
 <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpDialogTitle" aria-describedby="helpDialogText">
