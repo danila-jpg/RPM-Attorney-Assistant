@@ -35,6 +35,7 @@ import { registerReleaseRoutes } from "./public-release.js";
 import { registerReleaseEventOwner } from "./release-celebration.js";
 import { requestLimit } from "./request-limits.js";
 import { deviceTokensFromRequest } from "./device-cookies.js";
+import { normalizeAuthReturnPath } from "./public/auth-return.js";
 
 dotenv.config();
 
@@ -339,9 +340,11 @@ async function requireAuth(req, res, next) {
   if ((req.method === "GET" || req.method === "HEAD") && (staffPage || workspacePage)) {
     if (req.adminSessionVerified || req.isCustomer) return next();
     const hasSignedInIdentity = req.session?.userId || /^Basic /i.test(req.get("Authorization") || "");
-    if (staffPage && !hasSignedInIdentity) return res.set("Cache-Control", "no-store").redirect("/admin-login");
+    const returnTo = normalizeAuthReturnPath(req.originalUrl, true);
+    const loginUrl = "/admin-login" + (returnTo ? "?returnTo=" + encodeURIComponent(returnTo) : "");
+    if (staffPage && !hasSignedInIdentity) return res.set("Cache-Control", "no-store").redirect(loginUrl);
     if (workspacePage && !hasSignedInIdentity) return res.set("Cache-Control", "no-store").redirect("/app/");
-    return res.set("Cache-Control", "no-store").redirect("/admin-login");
+    return res.set("Cache-Control", "no-store").redirect(loginUrl);
   }
   if (/^\/api\/(?:panel|admin\/self|documents|training|workspace|live|owner\/(?:live|help)-metrics)(?:\/|$)/i.test(req.path)) {
     return res.status(401).json({ error: "Для доступа войдите в аккаунт через форму входа." });
@@ -452,7 +455,7 @@ app.get("/admin-device-recovery", (req, res) => {
 app.get("/owner-release-event.js", (_req, res) => {
   res.set("Cache-Control", "no-store").sendFile("owner-release-event.js", { root: path.join(__dirname, "public") });
 });
-for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "account-help.js", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
+for (const name of ["password-visibility.js", "password-visibility.css", "rpm-base.css", "rpm-auth.css", "appearance.css", "appearance.js", "theme-catalog.js", "admin-login.js", "auth-return.js", "admin-device-recovery.js", "subscription-plans.js", "subscription-plans.css", "account-help.js", "release-celebration.js", "release-celebration.css", "rich-notice.js", "workspace-common.js"]) {
   app.get(`/${name}`, (req, res) => res.sendFile(name, { root: path.join(__dirname, "public") }));
 }
 

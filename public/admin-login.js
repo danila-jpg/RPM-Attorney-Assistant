@@ -1,3 +1,5 @@
+import { normalizeAuthReturnPath } from "/auth-return.js";
+
 document.getElementById("login").addEventListener("submit", async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -17,7 +19,9 @@ document.getElementById("login").addEventListener("submit", async event => {
     if (!session.ok) throw new Error("Сессия входа не подтверждена. Проверьте, разрешены ли cookies для этого сайта.");
     const permissions = await session.json();
     if (!permissions.isAdmin) throw new Error("Сессия администратора не подтверждена. Повторите вход.");
-    location.assign(permissions.isOwner ? "/owner" : "/admin");
+    const requested = new URLSearchParams(location.search).get("returnTo");
+    const returnTo = normalizeAuthReturnPath(requested, permissions.isOwner);
+    location.assign(returnTo || (permissions.isOwner ? "/owner" : "/admin"));
   } catch (error) {
     status.textContent = error.message;
   } finally {

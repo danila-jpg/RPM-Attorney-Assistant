@@ -108,8 +108,9 @@ if (sidebar) {
     });
     document.getElementById("rpmManagement").hidden = !admin && !allowed.owner;
     if (admin) {
+      const settings = allowed.owner ? "/?tab=admin" : "/admin";
       for (const [id, hash] of Object.entries({ workspaceAccount: "", workspaceSettings: "#profile", workspaceSecurity: "#security", workspaceAppearance: "#profile" })) {
-        document.getElementById(id).href = "/admin" + hash;
+        document.getElementById(id).href = settings + hash;
       }
     }
   }

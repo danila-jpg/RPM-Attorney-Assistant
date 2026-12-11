@@ -1764,12 +1764,28 @@
 
   /* API */
 
+  let sessionCheck;
   window.rpmRedirectExpiredSession = response => {
-    if (response.status === 401) location.replace(document.body.dataset.sessionEntry || "/app/");
+    if (response.status !== 401 || sessionCheck) return;
+    const permissionsUrl = "/api/panel/permissions";
+    const check = new URL(response.url, location.href).pathname === permissionsUrl
+      ? Promise.resolve(response)
+      : fetch(permissionsUrl, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+    sessionCheck = check.then(session => {
+      if (session.status !== 401) return;
+      const returnTo = location.pathname + location.search + location.hash;
+      const entry = document.body.dataset.sessionEntry || "/app/";
+      if (entry.startsWith("/admin-login")) {
+        location.replace(entry + "?returnTo=" + encodeURIComponent(returnTo));
+      } else {
+        location.replace(entry);
+      }
+    }).catch(() => {}).finally(() => { sessionCheck = undefined; });
   };
 
   async function api(url,options={}){
     const response=await fetch(url,{
+      credentials:"same-origin",
       signal:AbortSignal.timeout(url === "/api/attorney-assist" ? 45_000 : 12_000),
       ...options,
       headers:{

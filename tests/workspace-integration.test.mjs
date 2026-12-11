@@ -223,17 +223,17 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   for (const route of ["/index.html", "/?tab=dashboard", "/charters", "/training", "/owner"]) {
     const guest = await send(route);
     assert.equal(guest.status, 302, route);
-    assert.equal(guest.location, route === "/owner" ? "/admin-login" : "/app/", route);
+    assert.equal(guest.location, route === "/owner" ? "/admin-login?returnTo=%2Fowner" : "/app/", route);
     const withBasic = await send(route, { headers: basic });
     assert.equal(withBasic.status, 302, route);
-    assert.equal(withBasic.location, "/admin-login", route);
+    assert.equal(withBasic.location, "/admin-login?returnTo=" + encodeURIComponent(route), route);
   }
   for (const route of ["/api/panel/profile", "/api/panel/permissions", "/api/workspace/dashboard"]) {
     assert.equal((await send(route, { headers: basic })).status, 401, route);
   }
   const anonymous = await send("/admin");
   assert.equal(anonymous.status, 302);
-  assert.equal(anonymous.location, "/admin-login");
+  assert.equal(anonymous.location, "/admin-login?returnTo=%2Fadmin");
   assert.equal((await send("/api/admin/self")).status, 401);
   assert.equal((await send("/api/documents")).status, 401);
   assert.equal((await send("/api/training/progress")).status, 401);
@@ -411,6 +411,10 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.match(ownerPanel.data, /href="\/\?view=public"/);
   assert.equal((await send("/admin", { cookie: owner.cookie })).location, "/?tab=dashboard");
   assert.equal((await send("/api/panel/profile", { cookie: owner.cookie })).data.profile.is_owner, true);
+  for (const route of ["/api/panel/permissions", "/api/panel/profile", "/api/laws", "/api/cases"]) {
+    const response = await send(route, { cookie: owner.cookie });
+    assert.notEqual(response.status, 401, `Owner workspace request ${route} must retain the verified session`);
+  }
   const aiSettings = "/api/owner/ai-settings";
   assert.equal((await send(aiSettings, { cookie })).status, 403);
   assert.equal((await send(aiSettings, { cookie: customer.cookie })).status, 403);
@@ -596,7 +600,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   assert.equal((await send("/api/admin/self", { cookie: adminAgain.cookie })).status, 200);
   assert.deepEqual(await recoveryState(), { devices: 2, sessions: 2 });
 
-  await t.test("owner can sign in twice in one browser and open Discord settings", {
+  await t.test("owner can sign in twice and navigate between the assistant, Owner Panel and profile", {
     skip: !process.env.WORKSPACE_TEST_BROWSER
   }, async () => {
     const { chromium } = await import(new URL("playwright-core/index.mjs", testTools));
@@ -604,20 +608,52 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
     try {
       const context = await browser.newContext();
       const page = await context.newPage();
+      const unauthorizedRequests = [];
+      page.on("response", response => {
+        if (response.status() === 401 && response.url().startsWith(origin + "/api/")) {
+          unauthorizedRequests.push(new URL(response.url()).pathname);
+        }
+      });
       const deviceCount = async () => (await query(
         `SELECT count(*)::int AS count FROM rpm_devices
          WHERE user_id=(SELECT id FROM rpm_users WHERE username='workspace-owner') AND revoked_at IS NULL`
       )).rows[0].count;
       const before = await deviceCount();
       for (let attempt = 0; attempt < 2; attempt++) {
-        await page.goto(origin + "/admin-login");
+        const loginTarget = attempt === 0
+          ? "/admin-login?returnTo=" + encodeURIComponent("/?tab=admin#profile")
+          : "/admin-login";
+        await page.goto(origin + loginTarget);
         await page.locator('[name="username"]').fill("workspace-owner");
         await page.locator('[name="password"]').fill(password);
         await page.getByRole("button", { name: "Войти", exact: true }).click();
-        await page.waitForURL(origin + "/owner");
+        await page.waitForURL(attempt === 0 ? origin + "/?tab=admin#profile" : origin + "/owner");
         assert.equal((await context.request.get(origin + "/api/owner/community-news")).status(), 200);
         assert.equal(await deviceCount(), before + 1);
+        await page.goto(origin + "/owner");
+        await page.locator('a[href="/?tab=dashboard"]').first().click();
+        await page.waitForURL(origin + "/?tab=dashboard");
+        await page.locator("#panelProfile summary").click();
+        await page.locator("#ownerPanelLink").click();
+        await page.waitForURL(origin + "/owner");
+        const profile = page.waitForResponse(response => response.url() === origin + "/api/admin/self");
+        await page.locator('a[href="/?tab=admin#profile"]').first().click();
+        await page.waitForURL(origin + "/?tab=admin#profile");
+        assert.equal((await profile).status(), 200);
+        await page.locator('#appearanceSettings[data-ready]').waitFor();
+        await page.locator("#panelProfile summary").click();
+        assert.equal(await page.locator("#workspaceSettings").getAttribute("href"), "/?tab=admin#profile");
+        assert.deepEqual(unauthorizedRequests, [], "Owner navigation and shell APIs must not return 401");
         assert.equal((await context.request.post(origin + "/api/admin/self/logout", { headers: { Origin: origin } })).status(), 200);
+        if (attempt === 0) {
+          const [permissions] = await Promise.all([
+            page.waitForResponse(response => response.url() === origin + "/api/panel/permissions" && response.status() === 401),
+            page.evaluate(async () => window.rpmRedirectExpiredSession(await fetch("/api/panel/permissions")))
+          ]);
+          assert.equal(permissions.status(), 401);
+          await page.waitForURL(origin + "/admin-login?returnTo=" + encodeURIComponent("/?tab=admin#profile"));
+          unauthorizedRequests.length = 0;
+        }
       }
     } finally {
       await browser.close();
@@ -876,7 +912,8 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
   const selected = sessions.data.find(row => !row.current);
   assert.equal((await send(`/api/admin/self/sessions/${selected.id}`, { method: "DELETE", cookie })).status, 200);
   assert.equal((await send("/admin", { cookie: anotherSession.cookie })).status, 302);
-  assert.equal((await send("/admin", { cookie })).status, 200);
+  assert.equal((await send("/admin", { cookie })).location, "/?tab=admin");
+  assert.equal((await send("/?tab=admin", { cookie })).status, 200);
   const devices = await send("/api/admin/self/devices", { cookie });
   assert.equal(devices.data.length, 2);
   assert.equal((await send(`/api/admin/self/devices/${devices.data.find(row => !row.current).id}`, { method: "DELETE", cookie })).status, 200);
@@ -1853,7 +1890,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.equal(await input.getAttribute("type"), "password");
       await page.locator('[name="username"]').fill("workspace-staff");
       await page.getByRole("button", { name: "Войти", exact: true }).click();
-      await page.waitForURL("**/admin");
+      await page.waitForURL(origin + "/?tab=admin");
       await page.getByText("Здравствуйте, <em>Имя</em>").waitFor();
       assert.equal(await page.locator("#greeting em").count(), 0);
       await page.waitForFunction(() => document.body.dataset.theme === "ivory" &&
@@ -2130,7 +2167,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       await page.locator('[name="username"]').fill("workspace-staff");
       await page.locator('[name="password"]').fill(updatedPassword);
       await page.getByRole("button", { name: "Войти", exact: true }).click();
-      await page.waitForURL("**/admin");
+      await page.waitForURL(origin + "/?tab=admin");
       await page.getByRole("link", { name: "Моя активность" }).click();
       await page.locator("#adminHistory").getByText(/Выход · Выполнен/).waitFor();
       await page.getByRole("link", { name: "Мой профиль" }).click();
@@ -2166,7 +2203,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
         await page.locator('[name="username"]').fill("workspace-staff");
         await page.locator('[name="password"]').fill(updatedPassword);
         await page.getByRole("button", { name: "Войти", exact: true }).click();
-        await page.waitForURL("**/admin");
+        await page.waitForURL(origin + "/?tab=admin");
         await page.getByRole("link", { name: "Мой профиль" }).click();
         await page.locator(`[data-theme-id="${id}"][aria-pressed="true"]`).waitFor();
       }
@@ -2262,7 +2299,7 @@ test("workspace HTTP, PostgreSQL migration, role gates and mobile UI", { skip: !
       assert.deepEqual(failedApi, []);
       await context.clearCookies();
       await page.locator("#workspaceNotifications").click();
-      await page.waitForURL("**/admin-login");
+      await page.waitForURL(url => url.pathname === "/admin-login" && url.searchParams.has("returnTo"));
     } finally { await browser.close(); }
   });
 
