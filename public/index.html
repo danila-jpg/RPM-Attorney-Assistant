@@ -5192,7 +5192,6 @@
 
   async function init(){
     const startup = Promise.allSettled([loadPermissions(), loadPanelProfile()]);
-    await Promise.race([startup, new Promise(resolve => setTimeout(resolve, 2500))]);
     renderPoliceQuestions();
     const loader = $("appLoader");
     if (loader) loader.classList.add("hidden");
