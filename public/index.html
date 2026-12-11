@@ -1240,6 +1240,8 @@
     <div class="panel">
       <label for="glossarySearch">Поиск термина</label>
       <input id="glossarySearch" placeholder="Например: обстоятельства дела, доказательства...">
+      <label for="glossaryCategory">Категория</label>
+      <select id="glossaryCategory"><option value="">Все категории</option></select>
       <p class="muted" id="glossaryCount"></p>
     </div>
 
@@ -1573,6 +1575,16 @@
 
   /* СЛОВАРЬ ТЕРМИНОВ */
 
+  let glossaryTerms=[];
+  fetch("/legal-glossary.json").then(response=>response.json()).then(data=>{
+    glossaryTerms=data.terms;
+    for(const category of [...new Set(glossaryTerms.map(item=>item.category))].sort((a,b)=>a.localeCompare(b,"ru"))){
+      const option=makeElement("option","",category);option.value=category;$("glossaryCategory").appendChild(option);
+    }
+    renderGlossary();
+  }).catch(()=>{$("glossaryCount").textContent="Не удалось загрузить словарь."});
+
+  /*
   const glossaryTerms=[
     {term:"Обстоятельства дела",category:"Общие понятия",description:"Описание того, что произошло: кто участвовал, где и когда произошла ситуация, какие действия совершались и что известно о произошедшем.",example:"Сотрудник полиции остановил гражданина и задержал его."},
     {term:"Подзащитный",category:"Участники процесса",description:"Человек, интересы которого представляет адвокат.",example:"Гражданин, которого защищает адвокат."},
@@ -1609,8 +1621,10 @@
     const query=normalizeSearch($("glossarySearch").value);
     list.replaceChildren();
 
+    const category=$("glossaryCategory").value;
     const filtered=glossaryTerms.filter(item=>
-            normalizeSearch(item.term+" "+item.category+" "+item.description+" "+item.example).includes(query)
+      (!category||item.category===category)&&
+      normalizeSearch(item.term+" "+item.category+" "+item.definition+" "+item.explanation+" "+item.example+" "+(item.synonyms||[]).join(" ")).includes(query)
     );
 
     $("glossaryCount").textContent="Найдено терминов: "+filtered.length;
@@ -1624,7 +1638,9 @@
       const card=makeElement("div","glossary-item");
       card.appendChild(makeElement("div","badge",item.category));
       card.appendChild(makeElement("h3","",item.term));
-      card.appendChild(makeElement("p","",item.description));
+      card.appendChild(makeElement("p","",item.definition||item.description));
+      if(item.explanation&&item.explanation!==item.definition)card.appendChild(makeElement("p","muted",item.explanation));
+      if(item.legalBasis)card.appendChild(makeElement("p","muted","Основание: "+item.legalBasis));
 
       const example=makeElement("p","muted","Пример: "+item.example);
       example.style.marginTop="10px";
@@ -5161,6 +5177,7 @@
 
   $("lawTypeFilter").addEventListener("change",renderLaws);
   $("glossarySearch").addEventListener("input",renderGlossary);
+  $("glossaryCategory").addEventListener("change",renderGlossary);
 
   /* ЗАПУСК */
 
